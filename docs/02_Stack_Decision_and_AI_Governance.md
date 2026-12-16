@@ -1,6 +1,8 @@
 # VoucherFlow: Stack Decision (Rust vs Python) and AI Governance
 
 Status: Decision record, for approval · 16 December 2026
+> Update: Python security score revised to 4 (total 3.70) in `03_Reference_Principles_OCR_and_Design_Language.md` §5. Rust stays 4.05.
+
 Supersedes: §4.1 (stack), §7 (signing) and §10 (open decisions) of `01_Evaluation_and_Build_Plan.md`
 
 ---
