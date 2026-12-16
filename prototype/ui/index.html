@@ -723,7 +723,7 @@ function mk(o){
   const cmd=o.cmd?`<div class="cm">${o.cmd.map(b=>`<span class="${b===o.hl?"on":""}">${esc(b)}</span>`).join("")}</div>`:"";
   const tabs=o.tabs?`<div class="ts">${o.tabs.map(t=>`<span>${esc(t)}</span>`).join("")}</div>`:"";
   const fr=o.freeze||[];
-  const grid=o.cols?`<table><thead><tr>${o.cols.map(c=>`<th class="${fr.includes(c)?"fr":""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${Array.from({length:o.rows||4},(_,r)=>`<tr class="${r===1?"sel":""}">${o.cols.map((c,i)=>`<td class="${fr.includes(c)?"fr":""}">${o.data&&o.data[r]&&o.data[r][i]!==undefined?esc(o.data[r][i]):`<i style="width:${40+((r*7+i*13)%50)}%"></i>`}</td>`).join("")}</tr>`).join("")}</tbody></table>`:"";
+  const grid=o.cols?`<table><thead><tr>${o.cols.map(c=>`<th class="${fr.includes(c)?"fr":""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${Array.from({length:o.rows||4},(_,r)=>`<tr class="${r===1?"sel":""}">${o.cols.map((c,i)=>`<td class="${fr.includes(c)?"fr":""}">${o.data&&o.data[r]&&o.data[r][i]!==undefined&&o.data[r][i]!==0?esc(o.data[r][i]):`<i style="width:${40+((r*7+i*13)%50)}%"></i>`}</td>`).join("")}</tr>`).join("")}</tbody></table>`:"";
   const form=o.form?`<div class="fm">${o.form.map(f=>`<div><span>${esc(f)}</span><i></i></div>`).join("")}</div>`:"";
   const dr=o.drawer?`<div class="dr">${o.drawer.map(h=>`<h6>${esc(h)}</h6><i style="width:90%"></i><i style="width:65%"></i>`).join("")}</div>`:"";
   return `<div class="mk" aria-hidden="true"><div class="tb"><b>${esc(o.ref)}</b><span>${esc(NAME[o.ref]||o.ref)}</span></div>${cmd}${tabs}<div class="bd${o.drawer?"":" nd"}"><div>${grid}${form}</div>${dr}</div></div><div class="mkc">Example screen. The data is not real.</div>`;

@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoucherFlow guide</title>
+<meta name="claude:search" content="A visual guide to VoucherFlow, a desktop posting and reconciliation desk that sits beside TallyPrime and Zoho Books. It shows the workflow, the bank classification and learning loop, the GSTR-2B matching passes, posting statuses and the Receipts and Payments statement as diagrams, then every help topic with a drawn example screen, and a build-status board for version 0.2.0. Also known as a user manual or product handbook.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Ubuntu:wght@400;500;700&family=Ubuntu+Mono:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#F4F3F2,#170C13);--surface:light-dark(#FFFFFF,#22131D);--bind:light-dark(#FBFAF9,#1C0F18);
+ --ink:light-dark(#26131F,#F3ECE8);--ink2:light-dark(#6B5E66,#C9BBC3);--ink3:light-dark(#766A70,#A8979F);
+ --line:light-dark(#E2DDDA,#3D2A36);--line2:light-dark(#EFECEA,#2E1E29);
+ --accent:#E95420;--aub:light-dark(#77216F,#C77DBF);
+ --ok:light-dark(#3B7D3A,#79C377);--diff:light-dark(#A86400,#E3A33C);--open:light-dark(#B3261E,#F2877F);
+ --f-head:"Ubuntu",Arial,sans-serif;--f-body:"Montserrat",Arial,sans-serif;--f-num:"Ubuntu Mono",Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--f-body);overflow-x:clip}
+h1,h2,h3{font-family:var(--f-head);line-height:1.1;margin:0}
+h1{font-size:clamp(34px,5vw,52px);font-weight:700}
+h2{font-size:clamp(26px,3.2vw,34px);font-weight:700;margin-bottom:10px}
+h3{font-size:19px;font-weight:500;margin:22px 0 8px}
+p{margin:0 0 12px;max-width:70ch}
+a{color:inherit}
+.band{padding-block:clamp(28px,4vw,60px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{font-size:17px;color:var(--ink2)}
+.num{font-family:var(--f-num)}
+pre,.scroll{overflow-x:auto}
+
+/* hero: off-white binding with an accent spine, like the app */
+.hero{background:var(--bind);border-bottom:1px solid var(--line);position:relative}
+.hero::before{content:"";position:absolute;inset:0 auto 0 0;width:6px;background:var(--accent)}
+.hgrid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,4vw,48px);align-items:center}
+.stamp{display:inline-block;font:700 15px var(--f-num);border:2px solid var(--accent);border-radius:4px;padding:1px 8px;margin-bottom:14px}
+.verdict{margin-top:20px;border-left:3px solid var(--aub);padding:4px 0 4px 14px}
+.verdict b{font-size:30px;font-family:var(--f-head)}
+.verdict span{display:block;color:var(--ink2);font-size:15px}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:10px 0 6px;background:var(--line2)}
+.bar i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--ink2)}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:var(--c)}
+
+/* app window picture */
+.win{background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 18px 40px -18px rgba(38,19,31,.35);overflow:hidden;font-size:12.5px}
+.win .top{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line2);font-family:var(--f-head);font-weight:700}
+.win .top small{font:500 12px var(--f-body);color:var(--ink3);margin-left:auto}
+.win .body{display:grid;grid-template-columns:minmax(0,1fr)}
+.win nav{display:none;background:var(--bind);border-right:1px solid var(--line2);padding:8px 0;font-size:11.5px}
+.win nav div{padding:4px 10px;color:var(--ink2)}
+.win nav div b{font:700 10px var(--f-num);margin-right:6px;color:var(--ink3)}
+.win nav .on{border-left:3px solid var(--accent);background:var(--surface);color:var(--ink);padding-left:7px}
+.win table{width:100%;border-collapse:collapse}
+.win th{font-size:10px;text-align:left;padding:6px 8px;border-bottom:1.5px solid var(--ink);text-transform:uppercase;letter-spacing:.03em}
+.win td{padding:7px 8px;border-bottom:1px solid var(--line2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.win td.r,.win th.r{text-align:right;font-family:var(--f-num)}
+.win .fz{background:color-mix(in srgb,var(--line2) 60%,transparent);border-left:1px solid var(--line)}
+.win tr.sel td{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.chip{display:inline-block;font:700 10px var(--f-num);border:1px solid currentColor;border-radius:3px;padding:0 4px}
+.c-ok{color:var(--ok)}.c-diff{color:var(--diff)}.c-open{color:var(--open)}
+.cap{font-size:13px;color:var(--ink3);margin-top:8px}
+
+/* section links */
+.links{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.links .scroll{display:flex;gap:4px;padding:8px max(5vw,16px);white-space:nowrap}
+.links a{flex:none;text-decoration:none;font-size:14px;padding:10px 12px;border-radius:6px;min-height:44px;display:flex;align-items:center}
+.links a:hover,.links a:focus-visible{background:var(--line2);outline:none}
+@media(max-width:900px){.links{position:static}}
+
+/* diagrams */
+.alt{background:var(--surface);border-block:1px solid var(--line)}
+figure{margin:18px 0 0}
+figure svg{display:block;width:100%;height:auto;max-width:1240px;color:var(--ink)}
+figcaption{font-size:14px;color:var(--ink2);margin-top:8px;max-width:80ch}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+.steps{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:8px}
+.steps li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;align-items:start;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.steps li b{font:700 14px var(--f-num);color:var(--accent)}
+.steps li span{font-size:15px}
+.eq{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin-top:14px}
+.eq div{flex:1 1 140px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px}
+.eq div b{display:block;font:700 26px var(--f-head)}
+.eq div small{color:var(--ink2);font-size:14px}
+.eq .op{flex:0 0 auto;border:0;background:none;display:flex;align-items:center;font:700 28px var(--f-head);color:var(--accent);padding:0 2px}
+.eq .d{border-color:var(--accent);border-width:2px}
+
+/* help */
+.hl{display:grid;grid-template-columns:250px minmax(0,1fr);gap:28px;align-items:start}
+.hl nav{position:sticky;top:76px;display:flex;flex-direction:column;gap:2px}
+.hl nav button{all:unset;cursor:pointer;padding:9px 12px;border-left:3px solid transparent;border-radius:0 6px 6px 0;font-size:15px;min-height:24px}
+.hl nav button:hover{background:var(--line2)}
+.hl nav button[aria-current="true"]{border-left-color:var(--accent);font-weight:600;background:var(--surface)}
+.hl nav button:focus-visible{outline:2px solid var(--accent)}
+.hl article{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:clamp(16px,3vw,28px);font-size:16px}
+.hl article h2{font-size:28px}
+.hl article ol,.hl article ul{padding-left:22px;margin:6px 0 12px}
+.hl article li{margin:4px 0}
+.ref{font:700 12px var(--f-num);border:1.5px solid var(--accent);border-radius:3px;padding:0 4px}
+.warn{border-left:3px solid var(--diff);padding:8px 12px;background:color-mix(in srgb,var(--diff) 8%,transparent);margin:12px 0;border-radius:0 6px 6px 0}
+.mk{border:1px solid var(--line);border-radius:8px;background:var(--surface);margin:14px 0 4px;overflow:hidden;font-size:11px;user-select:none}
+.mk .tb{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line2)}
+.mk .tb b{font:700 11px var(--f-num);border:1.5px solid var(--accent);border-radius:3px;padding:0 5px}
+.mk .cm{display:flex;flex-wrap:wrap;gap:5px;padding:6px 10px;border-bottom:1px solid var(--line2)}
+.mk .cm span{border:1px solid var(--line);border-radius:3px;padding:1px 7px}
+.mk .cm span.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.mk .ts{display:flex;gap:14px;padding:5px 10px;border-bottom:1px solid var(--line2);color:var(--ink3)}
+.mk .ts span:first-child{border-bottom:2px solid var(--accent);color:var(--ink)}
+.mk .bd{display:grid;grid-template-columns:minmax(0,1fr) 170px}
+.mk .bd.nd{grid-template-columns:1fr}
+.mk table{width:100%;border-collapse:collapse}
+.mk th{text-align:left;font-weight:600;padding:4px 8px;border-bottom:1px solid var(--line)}
+.mk td{padding:5px 8px;border-bottom:1px solid var(--line2)}
+.mk td i{display:block;height:6px;border-radius:3px;background:var(--line2)}
+.mk tr.sel td{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.mk th.fr,.mk td.fr{border-left:1px solid var(--line);background:color-mix(in srgb,var(--line2) 50%,transparent)}
+.mk .dr{border-left:1px solid var(--line2);padding:6px 9px}
+.mk .dr h6{margin:6px 0 3px;font-size:10px;text-transform:uppercase;letter-spacing:.05em}
+.mk .dr i{display:block;height:6px;border-radius:3px;background:var(--line2);margin:4px 0}
+.mk .fm{padding:10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}
+.mk .fm div{display:flex;flex-direction:column;gap:3px}
+.mk .fm i{height:18px;border:1px solid var(--line);border-radius:3px}
+.mkc{font-size:13px;color:var(--ink3);margin-bottom:10px}
+.mkscroll{overflow-x:auto}
+
+/* status */
+.areas{display:grid;gap:10px;margin-top:16px}
+.area{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr) 120px;gap:14px;align-items:center}
+.area b{font-weight:600;font-size:15px}
+.area .bar{margin:0}
+.area small{font:14px var(--f-num);color:var(--ink2);text-align:right}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 10px}
+.filters button{font:500 15px var(--f-body);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:0 16px;min-height:44px;cursor:pointer}
+.filters button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);font-weight:700}
+.filters button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+table.st{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:8px;font-size:15px}
+table.st th{text-align:left;padding:9px 12px;border-bottom:1.5px solid var(--ink);font-size:13px}
+table.st td{padding:9px 12px;border-bottom:1px solid var(--line2);vertical-align:top}
+table.st tr.grp td{background:var(--bind);font-family:var(--f-head);font-weight:700;font-size:16px;padding-top:14px}
+.pill{display:inline-block;font:700 12px var(--f-body);border-radius:12px;padding:2px 10px;white-space:nowrap;color:#fff}
+.p-Built{background:var(--ok)}.p-Partial{background:var(--diff)}.p-Not{background:var(--open)}
+.note{color:var(--ink2);font-size:14px}
+.road{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin-top:16px}
+.road div{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--line);border-radius:8px;padding:12px}
+.road div.now{border-top-color:var(--accent)}
+.road div b{font:700 20px var(--f-num)}
+.road div h3{font-size:16px;margin:4px 0 6px}
+.road div p{font-size:14px;color:var(--ink2);margin:0}
+footer{font-size:14px;color:var(--ink2)}
+@media(max-width:1000px){.road{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:820px){.hgrid,.two,.hl{grid-template-columns:minmax(0,1fr)}.hl nav{position:static;flex-direction:row;flex-wrap:wrap}.hl nav button{border-left:0;border-bottom:3px solid transparent;border-radius:6px 6px 0 0}.hl nav button[aria-current="true"]{border-bottom-color:var(--accent)}.area{grid-template-columns:minmax(0,1fr) 90px}.area .bar{grid-column:1/-1;order:3}.win .body{grid-template-columns:minmax(0,1fr)}.win .hx{display:none}.win td{max-width:92px}.win td,.win th{padding-inline:6px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--ink3)}.stack td:empty{display:none}.stack tr.grp td{padding-inline-start:12px}.stack tr.grp td::before{display:none}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+ <div class="wrap hgrid">
+  <div>
+   <span class="stamp">v0.2.0</span>
+   <h1>VoucherFlow guide</h1>
+   <p class="lead" style="margin-top:14px">VoucherFlow is a posting and reconciliation desk that sits beside TallyPrime and Zoho Books. It imports client files, checks every entry, posts only what passes, and keeps a hash-chained record of each step.</p>
+   <div class="verdict">
+    <b id="vtot"></b>
+    <span>All four modules work end to end at their core. They are not complete against the v1.0 plan. Posting has been tested on a stand-in Tally server only.</span>
+    <div class="bar" id="vbar" aria-hidden="true"></div>
+    <div class="legend"><span style="--c:var(--ok)">Built</span><span style="--c:var(--diff)">Partial</span><span style="--c:var(--open)">Not started</span></div>
+   </div>
+  </div>
+  <div>
+   <div class="win" role="img" aria-label="The B1 bank statement screen: each row shows its ledger and how it got it, and the Balance column stays frozen on the right.">
+    <div class="top"><span class="stamp" style="margin:0;font-size:12px;padding:0 6px">B1</span>Bank statement<small>HDFC Bank CA 4471 · 16 rows</small></div>
+    <div class="body">
+     <nav><div><b>C2</b>Import inbox</div><div><b>P1</b>Sales</div><div><b>P3</b>2B recon</div><div class="on"><b>B1</b>Bank statement</div><div><b>B2</b>Suspense</div><div><b>B3</b>Balances</div><div><b>L4</b>Learner</div><div><b>R10</b>R&amp;P</div><div><b>H1</b>Help</div></nav>
+     <div class="scroll"><table>
+      <thead><tr><th>Date</th><th>Narration</th><th>Ledger</th><th class="hx">Basis</th><th class="r hx">Payment</th><th class="r hx">Receipt</th><th class="r fz">Balance</th></tr></thead>
+      <tbody id="wrows"></tbody>
+     </table></div>
+    </div>
+   </div>
+   <p class="cap">Example screen. The client and the figures are not real.</p>
+  </div>
+ </div>
+</header>
+
+<div class="links"><div class="scroll">
+ <a href="#workflow">Workflow</a><a href="#bank">Bank and learning</a><a href="#recon">2B matching</a><a href="#posting">Posting statuses</a><a href="#rp">Receipts &amp; Payments</a><a href="#help">Help topics</a><a href="#status">Build status</a><a href="#next">Next releases</a>
+</div></div>
+
+<section class="band" id="workflow"><div class="wrap">
+ <h2>One path from client file to audit trail</h2>
+ <p class="lead">Each file gets a SHA-256 hash on import. Each entry passes the checks before it can post. Each attempt, and Tally's answer, goes into the audit trail.</p>
+ <figure>
+  <div class="scroll"><svg viewBox="0 0 1200 250" role="img" aria-label="Workflow: client files are imported and hashed, checked, reviewed in posting screens, then posted to Tally or written to a file, and every step is recorded in reports R6 to R9." style="min-width:760px">
+   <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+   <g font-family="Montserrat,Arial" font-size="13" fill="currentColor">
+    <g stroke="currentColor" stroke-width="1.5" fill="none">
+     <rect x="10" y="40" width="160" height="96" rx="8"/><rect x="230" y="40" width="160" height="96" rx="8"/><rect x="450" y="40" width="190" height="96" rx="8"/><rect x="700" y="40" width="160" height="96" rx="8" stroke="#E95420" stroke-width="2.5"/>
+     <rect x="930" y="10" width="250" height="44" rx="8"/><rect x="930" y="66" width="250" height="44" rx="8"/><rect x="930" y="122" width="250" height="44" rx="8"/>
+     <rect x="230" y="196" width="950" height="44" rx="8" stroke-dasharray="5 4"/>
+     <line x1="170" y1="88" x2="226" y2="88" marker-end="url(#ar)"/><line x1="390" y1="88" x2="446" y2="88" marker-end="url(#ar)"/><line x1="640" y1="88" x2="696" y2="88" marker-end="url(#ar)"/>
+     <path d="M860 88 C895 88 895 32 926 32" marker-end="url(#ar)"/><line x1="860" y1="88" x2="926" y2="88" marker-end="url(#ar)"/><path d="M860 88 C895 88 895 144 926 144" marker-end="url(#ar)"/>
+     <line x1="310" y1="136" x2="310" y2="192" marker-end="url(#ar)"/><line x1="780" y1="136" x2="780" y2="192" marker-end="url(#ar)"/>
+    </g>
+    <text x="90" y="80" text-anchor="middle" font-weight="700">Client files</text><text x="90" y="100" text-anchor="middle" font-size="12">registers, JSON,</text><text x="90" y="116" text-anchor="middle" font-size="12">bank statements</text>
+    <text x="310" y="80" text-anchor="middle" font-weight="700">C2 Import</text><text x="310" y="100" text-anchor="middle" font-size="12">hash, rows read,</text><text x="310" y="116" text-anchor="middle" font-size="12">balance check</text>
+    <text x="545" y="80" text-anchor="middle" font-weight="700">Review</text><text x="545" y="100" text-anchor="middle" font-size="12">P1 P2 P3 B1 B2</text><text x="545" y="116" text-anchor="middle" font-size="12">ledgers, recon, queries</text>
+    <text x="780" y="80" text-anchor="middle" font-weight="700">7 checks</text><text x="780" y="100" text-anchor="middle" font-size="12">fail = blocked,</text><text x="780" y="116" text-anchor="middle" font-size="12">never posted</text>
+    <text x="1055" y="37" text-anchor="middle">TallyPrime, port 9000</text><text x="1055" y="93" text-anchor="middle">Tally XML file (outbox)</text><text x="1055" y="149" text-anchor="middle">Zoho Books journal file</text>
+    <text x="705" y="223" text-anchor="middle" font-weight="700">Audit trail: R6 imports · R7 postings · R8 completeness · R9 hash chain</text>
+    <text x="318" y="170" font-size="12">records batch</text><text x="788" y="170" font-size="12">records each attempt and Tally's answer</text>
+   </g>
+  </svg></div>
+  <figcaption>The checks sit between review and posting. An entry that fails a check is blocked. If Tally does not answer, VoucherFlow writes the voucher to the outbox and marks it as exported.</figcaption>
+ </figure>
+</div></section>
+
+<section class="band alt" id="bank"><div class="wrap">
+ <h2>Bank rows get a ledger in a fixed order, and corrections teach the next row</h2>
+ <div class="two">
+  <figure style="margin:0">
+   <svg viewBox="0 0 560 360" role="img" aria-label="Bank classification: a row tries your rules, then memory, then the opt-in library, and falls to Suspense if nothing matches. A person's correction becomes a proposal after three agreeing corrections, and an approved proposal becomes memory or a rule.">
+    <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+    <g font-family="Montserrat,Arial" font-size="13" fill="currentColor">
+     <g stroke="currentColor" stroke-width="1.5" fill="none">
+      <rect x="20" y="20" width="150" height="40" rx="6"/><rect x="20" y="90" width="150" height="40" rx="6"/><rect x="20" y="160" width="150" height="40" rx="6"/><rect x="20" y="230" width="150" height="40" rx="6"/><rect x="20" y="300" width="150" height="40" rx="6" stroke="#B3261E"/>
+      <rect x="330" y="230" width="200" height="40" rx="6"/><rect x="330" y="140" width="200" height="40" rx="6"/><rect x="330" y="50" width="200" height="40" rx="6" stroke="#E95420" stroke-width="2.5"/>
+      <line x1="95" y1="60" x2="95" y2="86" marker-end="url(#ar2)"/><line x1="95" y1="130" x2="95" y2="156" marker-end="url(#ar2)"/><line x1="95" y1="200" x2="95" y2="226" marker-end="url(#ar2)"/><line x1="95" y1="270" x2="95" y2="296" marker-end="url(#ar2)"/>
+      <path d="M170 320 C260 320 260 250 326 250" marker-end="url(#ar2)"/><line x1="430" y1="230" x2="430" y2="184" marker-end="url(#ar2)"/><line x1="430" y1="140" x2="430" y2="94" marker-end="url(#ar2)"/>
+      <path d="M330 70 C250 70 250 110 174 110" marker-end="url(#ar2)"/><path d="M330 70 C230 70 230 40 174 40" marker-end="url(#ar2)"/>
+     </g>
+     <text x="95" y="45" text-anchor="middle" font-weight="700">Bank row</text><text x="95" y="115" text-anchor="middle">1 · Your rule</text><text x="95" y="185" text-anchor="middle">2 · Memory</text><text x="95" y="255" text-anchor="middle">3 · Library (opt-in)</text><text x="95" y="325" text-anchor="middle">4 · Suspense</text>
+     <text x="430" y="255" text-anchor="middle">Person sets ledger</text><text x="430" y="165" text-anchor="middle">3+ corrections, 80% agree</text><text x="430" y="75" text-anchor="middle" font-weight="700">L2 approve</text>
+     <text x="105" y="80" font-size="11">no match</text><text x="105" y="150" font-size="11">no match</text><text x="105" y="220" font-size="11">no match</text>
+     <text x="245" y="300" font-size="11">correction</text><text x="438" y="212" font-size="11">learner</text><text x="438" y="122" font-size="11">proposal</text>
+     <text x="226" y="32" font-size="11">as rule</text><text x="232" y="104" font-size="11">as memory</text>
+    </g>
+   </svg>
+   <figcaption>The first match wins, and the row shows its basis: Rule 4, Memory 3×, Library, User or Unmatched. VoucherFlow never posts a Suspense row.</figcaption>
+  </figure>
+  <div>
+   <h3>How L4 measures the learner</h3>
+   <p>L4 runs on the PC and sends nothing to an AI service. It shows three measures:</p>
+   <ul class="steps">
+    <li><b>Cover</b><span>The share of rows that got a ledger without a person, by basis.</span></li>
+    <li><b>Replay</b><span>The classifier runs again on rows that a person classified. Precision is the share of its answers that agree. The rules-only score is the fair one, because memory comes from the same rows.</span></li>
+    <li><b>Rules</b><span>Rows per rule, and how often a person changed the result. Three or more overrides with precision under 80% marks the rule for review.</span></li>
+   </ul>
+   <p style="margin-top:14px">Two statement checks come before classification. The running balance must carry from row to row. If it fits better with the withdrawal and deposit columns swapped, the import stops and asks.</p>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="recon"><div class="wrap">
+ <h2>2B matching runs strict passes first and never guesses between equal keys</h2>
+ <div class="two">
+  <ol class="steps">
+   <li><b>P1</b><span>GSTIN, document type, normalised number and date agree.</span></li>
+   <li><b>P2</b><span>The PAN inside the GSTIN replaces the GSTIN, for a supplier registered in another state.</span></li>
+   <li><b>P3</b><span>GSTIN and number agree; the dates are inside the window set in S2 (30 days by default).</span></li>
+   <li><b>P4</b><span>PAN and number agree, inside the same window.</span></li>
+   <li><b>P5</b><span>The number differs by one edit (a swap of two digits counts as one), the value is in tolerance. A proposal only: a person accepts or rejects it.</span></li>
+  </ol>
+  <div>
+   <h3>Result buckets in the demo period</h3>
+   <div id="buckets"></div>
+   <p class="cap">Sample run on the demo workspace. AMBIGUOUS means two or more rows share one key, so VoucherFlow does not choose.</p>
+  </div>
+ </div>
+</div></section>
+
+<section class="band alt" id="posting"><div class="wrap">
+ <h2>Every posting attempt ends in one named status</h2>
+ <figure>
+  <div class="scroll"><svg viewBox="0 0 1200 270" role="img" aria-label="Posting statuses: a checked voucher becomes posted, rejected, duplicate, exported or unknown; a voucher that fails checks is blocked; an unknown result is resolved by a person in R7 as confirmed posted or confirmed not posted." style="min-width:760px">
+   <defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+   <g font-family="Montserrat,Arial" font-size="13" fill="currentColor">
+    <g stroke="currentColor" stroke-width="1.5" fill="none">
+     <rect x="20" y="105" width="150" height="56" rx="8"/><rect x="250" y="105" width="150" height="56" rx="8"/>
+     <rect x="250" y="205" width="150" height="44" rx="8" stroke="#B3261E"/>
+     <rect x="520" y="10" width="170" height="40" rx="8" stroke="#3B7D3A" stroke-width="2"/><rect x="520" y="62" width="170" height="40" rx="8" stroke="#B3261E"/><rect x="520" y="114" width="170" height="40" rx="8"/><rect x="520" y="166" width="170" height="40" rx="8"/><rect x="520" y="218" width="170" height="40" rx="8" stroke="#A86400" stroke-width="2"/>
+     <rect x="800" y="190" width="170" height="40" rx="8" stroke="#3B7D3A"/><rect x="800" y="236" width="170" height="30" rx="8"/>
+     <line x1="170" y1="133" x2="246" y2="133" marker-end="url(#ar3)"/><path d="M95 161 C95 227 180 227 246 227" marker-end="url(#ar3)"/>
+     <path d="M400 133 C460 133 460 30 516 30" marker-end="url(#ar3)"/><path d="M400 133 C470 133 470 82 516 82" marker-end="url(#ar3)"/><line x1="400" y1="133" x2="516" y2="134" marker-end="url(#ar3)"/><path d="M400 133 C470 133 470 186 516 186" marker-end="url(#ar3)"/><path d="M400 133 C460 133 460 238 516 238" marker-end="url(#ar3)"/>
+     <path d="M690 238 C750 238 750 210 796 210" marker-end="url(#ar3)"/><path d="M690 238 C750 238 750 251 796 251" marker-end="url(#ar3)"/>
+    </g>
+    <text x="95" y="130" text-anchor="middle" font-weight="700">Voucher built</text><text x="95" y="148" text-anchor="middle" font-size="12">idempotency key</text>
+    <text x="325" y="130" text-anchor="middle" font-weight="700">Checks pass</text><text x="325" y="148" text-anchor="middle" font-size="12">send one voucher</text>
+    <text x="325" y="232" text-anchor="middle">blocked</text><text x="150" y="220" font-size="11">a check fails</text>
+    <text x="605" y="35" text-anchor="middle">posted · CREATED 1</text><text x="605" y="87" text-anchor="middle">rejected · LINEERROR</text><text x="605" y="139" text-anchor="middle">duplicate · key used</text><text x="605" y="191" text-anchor="middle">exported · Tally offline</text><text x="605" y="243" text-anchor="middle" font-weight="700">unknown · no reply</text>
+    <text x="885" y="215" text-anchor="middle">confirmed posted</text><text x="885" y="256" text-anchor="middle" font-size="12">confirmed not posted</text>
+    <text x="992" y="215" font-size="12">a person checks the Day Book</text><text x="992" y="232" font-size="12">and records it in R7</text>
+   </g>
+  </svg></div>
+  <figcaption>An unknown result blocks a second post of the same voucher until a person resolves it. This is what stops a voucher from going into Tally twice after a timeout.</figcaption>
+ </figure>
+</div></section>
+
+<section class="band" id="rp"><div class="wrap">
+ <h2>R10 rolls each bank forward and proves the closing balance</h2>
+ <p class="lead">One column per bank, a Cash column from the other side of contra entries, and a gross Total.</p>
+ <div class="eq" role="img" aria-label="Opening balance plus receipts less payments equals closing balance, which is compared with the bank statement.">
+  <div><b class="num">24,01,906.10</b><small>A · Opening balance, from B3 or the first statement row</small></div><span class="op">+</span>
+  <div><b class="num">11,59,842.30</b><small>B · Receipts by ledger, Suspense last</small></div><span class="op">−</span>
+  <div><b class="num">24,18,866.00</b><small>C · Payments by ledger, Suspense last</small></div><span class="op">=</span>
+  <div class="d"><b class="num">11,42,882.40</b><small>D · Closing balance. Bank statement: 11,42,882.40. Difference nil.</small></div>
+ </div>
+ <p class="cap">Demo bank account, April 2026. The client is not real.</p>
+ <p style="margin-top:14px">A difference shows in red. Then check, in this order: the opening balance in B3, that every statement for the period is imported, and the balance breaks in B3.</p>
+</div></section>
+
+<section class="band alt" id="help"><div class="wrap">
+ <h2>Help topics, as in the app</h2>
+ <p class="lead">The same text as H1 inside VoucherFlow, written in ASD-STE100 style: short sentences, one instruction in each step. Press F1 in the app to open the topic for the screen you use.</p>
+ <div class="hl" style="margin-top:18px"><nav id="hnav" aria-label="Help topics"></nav><article id="hart" aria-live="polite"></article></div>
+</div></section>
+
+<section class="band" id="status"><div class="wrap">
+ <h2 id="stitle"></h2>
+ <p class="lead">Measured against the v1.0 build plan. Partial means the item works in part and the gap is named in the note.</p>
+ <div class="areas" id="areas"></div>
+ <div class="filters" role="group" aria-label="Show items">
+  <button id="f-all" data-f="all" aria-pressed="true">All</button><button id="f-b" data-f="Built" aria-pressed="false">Built</button><button id="f-p" data-f="Partial" aria-pressed="false">Partial</button><button id="f-n" data-f="Not started" aria-pressed="false">Not started</button>
+ </div>
+ <table class="st stack"><thead><tr><th>Item</th><th>Status</th><th>Note</th></tr></thead><tbody id="sbody"></tbody></table>
+</div></section>
+
+<section class="band alt" id="next"><div class="wrap">
+ <h2>Proof against real Tally comes next, then depth</h2>
+ <p class="lead">Every module posts through Tally, so the 0.3 proof decides the rest. No week estimates are given until then.</p>
+ <div class="road" id="road"></div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+ <p>VoucherFlow is MIT-licensed. Fonts: Montserrat (OFL), Ubuntu and Ubuntu Mono (Ubuntu Font Licence). All clients, parties and figures in this guide are fictional demo data. Source documents: docs/01 build plan, docs/05 Tally integration, docs/06 internal agent framework, docs/07 build status.</p>
+</div></footer>
+
+<script>
+{
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=s=>document.querySelector(s);
+const NAME={C1:"Clients",C2:"Import inbox",C3:"Ledger map",P1:"Sales",P2:"Purchases",P3:"GSTR-2B reconciliation",P4:"GSTR-1 & 3B working",B1:"Bank statement",B2:"Suspense groups",B3:"Statement checks",Q1:"Query register",L1:"Rules",L2:"Proposals",L3:"Rule library",L4:"Learner health",S1:"GST portal",S2:"Tally connection",S3:"Zoho connection",S4:"AI corner",R1:"GSTR-1 working",R2:"GSTR-3B working",R3:"2B reconciliation",R4:"Bank by ledger",R5:"Query register",R6:"Import register",R7:"Posting register",R8:"Completeness",R9:"Audit trail",R10:"Receipts & Payments",H1:"How to use VoucherFlow"};
+function mk(o){
+  const cmd=o.cmd?`<div class="cm">${o.cmd.map(b=>`<span class="${b===o.hl?"on":""}">${esc(b)}</span>`).join("")}</div>`:"";
+  const tabs=o.tabs?`<div class="ts">${o.tabs.map(t=>`<span>${esc(t)}</span>`).join("")}</div>`:"";
+  const fr=o.freeze||[];
+  const grid=o.cols?`<table><thead><tr>${o.cols.map(c=>`<th class="${fr.includes(c)?"fr":""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${Array.from({length:o.rows||4},(_,r)=>`<tr class="${r===1?"sel":""}">${o.cols.map((c,i)=>`<td class="${fr.includes(c)?"fr":""}">${o.data&&o.data[r]&&o.data[r][i]!==undefined&&o.data[r][i]!==0?esc(o.data[r][i]):`<i style="width:${40+((r*7+i*13)%50)}%"></i>`}</td>`).join("")}</tr>`).join("")}</tbody></table>`:"";
+  const form=o.form?`<div class="fm">${o.form.map(f=>`<div><span>${esc(f)}</span><i></i></div>`).join("")}</div>`:"";
+  const dr=o.drawer?`<div class="dr">${o.drawer.map(h=>`<h6>${esc(h)}</h6><i style="width:90%"></i><i style="width:65%"></i>`).join("")}</div>`:"";
+  return `<div class="mk" aria-hidden="true"><div class="tb"><b>${esc(o.ref)}</b><span>${esc(NAME[o.ref]||o.ref)}</span></div>${cmd}${tabs}<div class="bd${o.drawer?"":" nd"}"><div>${grid}${form}</div>${dr}</div></div><div class="mkc">Example screen. The data is not real.</div>`;
+}
+const HELP=[
+ {id:"flow",t:"Workflow from start to finish",refs:[],mock:null,body:`
+  <p>VoucherFlow prepares entries from client files. It checks each entry. Then it posts the entry to TallyPrime, or it writes a file for Tally or Zoho Books. Every step goes into the audit trail.</p>
+  <h3>Do the work in this sequence</h3><ol>
+  <li>Open or create the client workspace in <span class="ref">C1</span>.</li>
+  <li>Connect TallyPrime in <span class="ref">S2</span>. Fetch the ledger list.</li>
+  <li>Import the files in <span class="ref">C2</span>: sales register, purchase register, GSTR-2B JSON and bank statements.</li>
+  <li>Map the GST ledgers in <span class="ref">C3</span>.</li>
+  <li>Review and post sales in <span class="ref">P1</span> and purchases in <span class="ref">P2</span>.</li>
+  <li>Reconcile purchases with GSTR-2B in <span class="ref">P3</span>.</li>
+  <li>Classify and post bank rows in <span class="ref">B1</span> and <span class="ref">B2</span>. Set opening balances in <span class="ref">B3</span>.</li>
+  <li>Send open questions to the client from <span class="ref">Q1</span>.</li>
+  <li>Approve or reject the rule proposals in <span class="ref">L2</span>.</li>
+  <li>Export the reports in <span class="ref">R1</span> to <span class="ref">R10</span>.</li></ol>
+  <h3>Keys</h3><ul><li><b>Ctrl+K</b>: go to a screen by name or code.</li><li><b>F1</b>: open the help for the screen that you use.</li><li><b>Arrow keys</b>: move between rows in a grid. <b>Space</b>: select the row.</li></ul>
+  <div class="warn">VoucherFlow does not post an entry that fails a check. Do not change the workspace file outside VoucherFlow. The audit chain shows such a change as a break.</div>`},
+ {id:"C1",t:"Clients",refs:["C1"],mock:{ref:"C1",cmd:["Create workspace","Load demo workspace"],form:["Client name","GSTIN","Financial year","Folder"]},body:`
+  <p>Each client has one workspace file (.vfw) for each financial year. The file holds the imported records, the rules, the postings and the audit trail.</p>
+  <h3>To create a workspace</h3><ol><li>Type the client name, the GSTIN and the financial year.</li><li>Click <b>Create workspace</b>.</li><li>Go to <span class="ref">C2</span> to import files.</li></ol>
+  <h3>To open a workspace</h3><ol><li>Click the card of the client.</li></ol>
+  <p>Click <b>Load demo workspace</b> to see all screens with sample data. The demo client is not real.</p>`},
+ {id:"C2",t:"Import files",refs:["C2"],mock:{ref:"C2",form:["What is it?","Bank ledger name in Tally"],cols:["#","Imported","Kind","File","Rows","Checks and notes"],rows:3},body:`
+  <p>Use this screen to bring files into the workspace. VoucherFlow keeps the SHA-256 hash of each file. R6 shows the hash later.</p>
+  <h3>To import a file</h3><ol><li>Select the type of file in <b>What is it?</b>.</li><li>For a bank statement, type the bank ledger name as it is in Tally.</li><li>Drop the file on the box, or click <b>Choose files</b>.</li><li>Read the result line. It shows the rows read, the rows skipped and the checks.</li></ol>
+  <h3>Messages</h3><ul>
+  <li><b>Same file again</b>: you imported this file before. Click <b>Skip</b>. Click <b>Import anyway</b> only if you deleted the earlier batch from the books.</li>
+  <li><b>Columns look swapped</b>: the running balance does not agree with the withdrawal and deposit columns. Look at the file. Click <b>Swap and import</b> if the column headings are wrong.</li>
+  <li><b>Opening balance taken from the first row</b>: make sure that the statement starts on the first day of the period. If not, set the opening balance in <span class="ref">B3</span>.</li></ul>
+  <p>File types: CSV, XLS, XLSX and ODS tables, and GSTR-1 or GSTR-2B JSON from the GST portal. PDF is not read in this version.</p>`},
+ {id:"C3",t:"Ledger map",refs:["C3"],mock:{ref:"C3",form:["Sales","Purchases","Output IGST","Output CGST","Output SGST","Input IGST","Input CGST","Input SGST"],cmd:["Save ledgers"],hl:"Save ledgers"},body:`
+  <p>VoucherFlow uses these ledger names in each voucher. The names must agree with the names in Tally.</p>
+  <ol><li>Fetch the ledger list in <span class="ref">S2</span>.</li><li>Select a Tally ledger for each line.</li><li>Click <b>Save ledgers</b>.</li></ol>
+  <p>The list below the form shows the names that the imported records use. A red mark shows a name that is not in Tally. Create the ledger in Tally, or change the name in VoucherFlow.</p>`},
+ {id:"P1",t:"Sales and purchases",refs:["P1","P2"],mock:{ref:"P1",cmd:["Post to Tally","Export Tally XML","Export for Zoho","Set ledger…"],hl:"Post to Tally",tabs:["To post","Blocked or rejected","Posted or exported","All"],cols:["Date","Doc no","Party","GSTIN","Taxable","Tax","Value"],freeze:["Value"],drawer:["Source","Voucher","Checks"]},body:`
+  <p>P1 shows the sales register. P2 shows the purchase register. Each row is one invoice or note.</p>
+  <h3>To post invoices</h3><ol><li>Select the rows. Use the box in the first column, or press Space.</li><li>Read the checks in the panel on the right. A red cross stops the posting.</li><li>Click <b>Post to Tally</b>. Read the summary. Click <b>Post</b>.</li><li>Read the result for each row: posted, rejected, blocked or duplicate.</li></ol>
+  <h3>Checks before each post</h3><ul><li>Debits are equal to credits.</li><li>IGST is not charged together with CGST and SGST. CGST is equal to SGST.</li><li>The invoice value is within ₹1 of taxable value plus tax. VoucherFlow puts the difference into round off.</li><li>The date is in the financial year.</li><li>The GSTIN check digit is correct.</li><li>The ledgers are in the Tally ledger list.</li><li>The document is not under reverse charge. Post reverse-charge entries by hand.</li></ul>
+  <h3>If Tally does not answer</h3><p>VoucherFlow writes the vouchers to an XML file in the outbox. Import that file in Tally. The status shows <b>exported</b>.</p>
+  <div class="warn">If the status is <b>unknown</b>, Tally received the request but did not reply. Do not post again. Look in the Tally Day Book. Then record the result in <span class="ref">R7</span>.</div>
+  <p>Posting the same invoice again gives <b>duplicate</b>. VoucherFlow does not send it to Tally.</p>`},
+ {id:"P3",t:"GSTR-2B reconciliation",refs:["P3"],mock:{ref:"P3",cmd:["Run reconciliation","Export R3"],hl:"Run reconciliation",tabs:["Needs action","Matched","All"],cols:["Bucket","Supplier","Books no","2B no","Books tax","2B tax","Diff"],freeze:["Diff"],data:[["MATCHED"],["PROPOSED"],["VALUE_DIFF"],["ONLY_2B"]],drawer:["Books","GSTR-2B","Decision"]},body:`
+  <p>This screen compares the purchase register with GSTR-2B. Import both files in <span class="ref">C2</span> first.</p>
+  <h3>To reconcile</h3><ol><li>Click <b>Run reconciliation</b>.</li><li>Open the <b>Needs action</b> tab.</li><li>Select a line. Compare the two sides in the panel.</li><li>Click a decision: <b>Accept match</b>, <b>Accept difference</b>, <b>Reject</b>, <b>Add to purchases (P2)</b> or <b>Raise query</b>.</li></ol>
+  <h3>Buckets</h3><ul>
+  <li><b>MATCHED</b>: GSTIN, invoice number, date and values agree.</li>
+  <li><b>PROPOSED</b>: the numbers are almost the same, for example one digit is different. A person must accept or reject it.</li>
+  <li><b>VALUE_DIFF</b>: the invoice is in both, but the values are different.</li>
+  <li><b>AMBIGUOUS</b>: two or more rows have the same key. VoucherFlow does not select one.</li>
+  <li><b>ONLY_2B</b> and <b>ONLY_BOOKS</b>: the invoice is on one side only.</li>
+  <li><b>NOT_CAPTURED</b>: the row has no invoice number.</li></ul>
+  <p>Set the tolerance for value and days in <span class="ref">S2</span>.</p>`},
+ {id:"P4",t:"GSTR-1 and GSTR-3B working",refs:["P4","R1","R2"],mock:{ref:"P4",cols:["Table","Description","Taxable","IGST","CGST","SGST"],data:[["3.1(a)"],["4A(3)"],["4A(5)"],["4B"]]},body:`
+  <p>This screen shows the GSTR-1 summary and the GSTR-3B tables from the imported records. Use it as a working paper. Do not file from it without review.</p>
+  <ul><li>GSTR-1 comes from the sales register, by section, type and rate.</li><li>Table 4 of GSTR-3B comes from GSTR-2B. The <b>Books</b> line shows the ITC in the purchase register for comparison.</li></ul>
+  <p>Export R1 and R2 from the Reports menu.</p>`},
+ {id:"B1",t:"Bank statement",refs:["B1"],mock:{ref:"B1",cmd:["Post to Tally","Export Tally XML","Set ledger…","Re-apply rules"],tabs:["All","Suspense","Flags","To post","Posted or exported"],cols:["Date","Narration","Ledger","Basis","Payment","Receipt","Balance"],freeze:["Balance"],data:[[0,0,"Power & Fuel","Rule 4"],[0,0,"Suspense","Unmatched"],[0,0,"Rent","Memory 3×"],[0,0,"Salary Payable","User"]],drawer:["Source","Classification","Set ledger"]},body:`
+  <p>Each bank row gets a ledger in this sequence: your rule, then memory, then the rule library (if on), then Suspense. The <b>Basis</b> column shows which one gave the ledger.</p>
+  <p>The Balance column stays on the right side of the grid when you scroll.</p>
+  <h3>To give a ledger to a row</h3><ol><li>Select the row.</li><li>Type the ledger in <b>Set ledger</b>. Select the voucher type.</li><li>Click <b>Save and teach</b>.</li></ol>
+  <p>Each change is a correction. When the same counterparty gets the same ledger 3 times, a proposal goes to <span class="ref">L2</span>.</p>
+  <h3>To post</h3><ol><li>Select the rows.</li><li>Click <b>Post to Tally</b>.</li></ol>
+  <div class="warn">VoucherFlow does not post a row with the Suspense ledger.</div>`},
+ {id:"B2",t:"Suspense groups",refs:["B2"],mock:{ref:"B2",form:["Ledger in Tally","Voucher type"],cols:["Date","Narration","Amount"],rows:3},body:`
+  <p>This screen groups the Suspense rows by the words that identify the counterparty.</p>
+  <ol><li>Type the ledger for the group.</li><li>Select the voucher type.</li><li>Click <b>Apply to</b>. All rows in the group get the ledger.</li></ol>
+  <p>Click <b>Query client</b> if you do not know the nature of the entries.</p>`},
+ {id:"B3",t:"Opening balances and statement checks",refs:["B3","R10"],mock:{ref:"B3",cols:["Bank ledger","Opening","Receipts","Payments","Closing (rows)","Closing (bank)","Difference"],data:[["HDFC CA 4471","24,01,906.10","11,59,842.30","24,18,866.00","11,42,882.40","11,42,882.40","0.00"]],rows:2,cmd:["Add bank account","Open R10"]},body:`
+  <p>The opening balance is the balance before the first row of the first statement. VoucherFlow takes it from the first row if you do not give it.</p>
+  <h3>To set an opening balance</h3><ol><li>Click <b>Edit</b> on the line of the bank.</li><li>Type the opening balance. For an overdraft, type a minus sign.</li><li>Type the date and the source, for example the audited balance sheet.</li><li>If the statement does not show a closing balance, type it.</li><li>Click <b>Save</b>.</li></ol>
+  <p>If the opening balance does not agree with the first row, the screen shows the difference. The first row also gets a flag.</p>
+  <h3>Statement checks</h3><ul><li><b>Balance check</b>: each running balance must agree with the row before it.</li><li><b>Flags</b>: repeated rows from an earlier import, and cash deposits of ₹2,00,000 or more.</li></ul>`},
+ {id:"Q1",t:"Query register",refs:["Q1","R5"],mock:{ref:"Q1",cmd:["New query","Export R5"],tabs:["Open","Answered","Closed","All"],cols:["#","Raised","Source","Date","Amount","Query","Status"]},body:`
+  <p>Use this register for questions to the client. You can raise a query from P1, P2, P3, B1 and B2.</p>
+  <ol><li>Click <b>Export R5</b>. Send the file to the client.</li><li>When the client replies, select the query. Type the reply. Set the status to answered or closed.</li></ol>`},
+ {id:"L1",t:"Rules, proposals and the library",refs:["L1","L2","L3"],mock:{ref:"L1",form:["Words in narration","Ledger","Voucher type","Direction"],cmd:["Test","Save rule"],hl:"Test",cols:["#","Pattern","Ledger","Direction","Rows"],rows:3},body:`
+  <h3>L1 Rules</h3><ol><li>Type the words that the narration contains. Separate options with |.</li><li>Type the ledger and select the direction.</li><li>Click <b>Test</b>. Read the rows that the rule will change.</li><li>Click <b>Save rule</b>.</li></ol>
+  <p>A word of 4 letters or fewer matches only as a full word. "RENT" does not match "CURRENT".</p>
+  <h3>L2 Proposals</h3><p>A proposal comes from 3 or more corrections for the same counterparty. At least 80% of them must give the same ledger.</p><ul><li><b>Approve as memory</b>: the ledger applies to this counterparty only.</li><li><b>Make it a rule</b>: you edit the words and save a rule.</li><li><b>Reject</b>: VoucherFlow does not propose it again for the same corrections.</li></ul>
+  <h3>L3 Rule library</h3><p>The library has common rules, for example bank charges and GST payments. It is off by default. Turn it on for each client.</p>`},
+ {id:"L4",t:"Learner health",refs:["L4"],mock:{ref:"L4",cols:["Test","Rows","Answered","Correct","Precision","Coverage"],data:[["Rules","12","9","9","100%","75%"],["Rules, memory","12","12","12","100%","100%"]],rows:2},body:`
+  <p>This screen shows how well VoucherFlow classifies bank rows. The calculation runs on this PC. It does not use an AI service.</p>
+  <ul><li><b>Coverage</b>: the share of rows that get a ledger without a person.</li><li><b>Replay test</b>: VoucherFlow classifies again the rows that a person classified. It compares the two results.</li><li><b>Rules</b>: the rows that each rule classified, and how many times a person changed the result.</li></ul>
+  <div class="warn">Review a rule that has 3 or more overrides and a precision of less than 80%. Change the words or turn the rule off in L1.</div>`},
+ {id:"S2",t:"Tally connection",refs:["S2"],mock:{ref:"S2",form:["Host","Port","Request encoding","Company"],cmd:["Save","Test connection","Fetch ledger list"],hl:"Test connection"},body:`
+  <h3>Prepare TallyPrime</h3><ol><li>Open TallyPrime and load the company.</li><li>Go to F1 Help, Settings, Connectivity.</li><li>Set TallyPrime to act as Server or Both. Set the port to 9000.</li></ol>
+  <h3>Connect</h3><ol><li>Type the host. Use localhost, or an office address such as 192.168.1.20.</li><li>Click <b>Save</b>. Click <b>Test connection</b>.</li><li>Click <b>Fetch ledger list</b>.</li></ol>
+  <p>VoucherFlow does not connect to an internet address. Use <b>Request encoding: UTF-16</b> if Tally shows wrong characters.</p>`},
+ {id:"S1",t:"GST portal, Zoho and the AI corner",refs:["S1","S3","S4"],mock:{ref:"S4",form:["Mode","Provider","Model","Endpoint"],cmd:["Save","Preview masking"],hl:"Preview masking"},body:`
+  <h3>S1 GST portal</h3><p>Download GSTR-2B and GSTR-1 JSON from the portal in your browser. Import the files in C2. Automatic portal access is off. It needs written permission.</p>
+  <h3>S3 Zoho</h3><p>VoucherFlow writes a journal file for Zoho Books in the outbox. Import the file in Zoho Books.</p>
+  <h3>S4 AI corner</h3><p>The AI is off by default. VoucherFlow does all checks and postings without AI.</p><ol><li>Select a mode. Type the provider, model and endpoint.</li><li>Type sample text. Click <b>Preview masking</b>.</li><li>Make sure that names, GSTIN, PAN, account numbers, UPI IDs, phone numbers and e-mail addresses show as masks.</li></ol>
+  <div class="warn">Do not type an API key into a file. VoucherFlow does not keep keys in the workspace.</div>`},
+ {id:"R",t:"Reports and the audit trail",refs:["R1","R2","R3","R4","R5","R6","R7","R8","R9"],mock:{ref:"R7",cmd:["Export XLSX"],hl:"Export XLSX",cols:["#","When","Target","Voucher","Status","Created","Errors","Key"],data:[[0,0,"tally",0,"posted"],[0,0,"tally",0,"rejected"],[0,0,"xml",0,"exported"],[0,0,"tally",0,"unknown"]]},body:`
+  <p>Each report shows the client, the user, the time and the head of the audit chain. Click <b>Export XLSX</b> to save the report in Downloads.</p>
+  <ul><li><b>R6 Import register</b>: each file, its hash, and the rows read and skipped.</li><li><b>R7 Posting register</b>: each attempt to post, with the answer from Tally. Use it if a client says that an entry was not passed, or was passed two times.</li><li><b>R8 Completeness</b>: records that are not in Tally yet, with the last reason.</li><li><b>R9 Audit trail</b>: each action. Click <b>Verify chain</b> to calculate each hash again.</li></ul>
+  <h3>To resolve an unknown result in R7</h3><ol><li>Look for the voucher in the Tally Day Book.</li><li>Click <b>Found in Tally</b> or <b>Not in Tally</b>.</li><li>Type how you checked. VoucherFlow records it in the audit trail.</li></ol>`},
+ {id:"R10",t:"Receipts and Payments statement",refs:["R10"],mock:{ref:"R10",cmd:["Export XLSX","Opening balances (B3)"],cols:["Particulars","Cash","HDFC CA 4471","Total"],data:[["A. Opening balance"],["B. Receipts"],["C. Payments"],["D. Closing balance"],["Difference (should be nil)"]],rows:5,freeze:["Particulars"]},body:`
+  <p>R10 shows, for each bank: the opening balance, the receipts and payments by ledger, and the closing balance. D = A + B − C.</p>
+  <ul><li>Suspense lines come last in each section. Resolve them in B2 before you use the statement.</li><li>Contra entries stay in receipts and payments. The Total column is gross.</li><li>The Cash column shows only the other side of bank contra entries. It is not a cash book.</li></ul>
+  <h3>Reconciliation</h3><p>For each bank, R10 compares the closing balance with the balance on the bank statement. The difference must be nil. A red figure shows a difference. Then do these steps:</p><ol><li>Make sure that the opening balance in B3 is correct.</li><li>Make sure that you imported all statements for the period.</li><li>Look at the balance breaks in B3.</li></ol>`},
+];
+const ST={"areas": [{"a": "Platform and security", "items": [{"i": "Single Windows .exe in Rust, runs offline", "s": "Built", "n": "5.4 MB; imports only Windows system DLLs"}, {"i": "Local server: 127.0.0.1, session token, Host and Origin checks, CSP, single instance", "s": "Built", "n": ""}, {"i": "Workspace file .vfw (SQLite, one per client and FY)", "s": "Built", "n": ""}, {"i": "Hash-chained audit trail with Verify chain", "s": "Built", "n": "Tamper test detects the changed entry"}, {"i": "Desktop shell: Tauri 2 window", "s": "Partial", "n": "Edge app window today; Tauri planned"}, {"i": "Workspace encryption (SQLCipher)", "s": "Not started", "n": ""}, {"i": "Roles, maker-checker sign-off, period lock", "s": "Not started", "n": ""}, {"i": "API keys in Windows Credential Manager", "s": "Not started", "n": "No AI calls are made yet"}, {"i": "Installer, code signing, updater", "s": "Not started", "n": "Zip distribution today"}, {"i": "Snapshot backup before each posting batch", "s": "Not started", "n": ""}, {"i": "Folder watcher for client files", "s": "Not started", "n": "Manual import in C2"}, {"i": "Custom formats .vfrules, .vfwp, .vfq", "s": "Not started", "n": ""}, {"i": "SBOM and licence gate in CI", "s": "Partial", "n": "THIRD_PARTY_NOTICES.md kept by hand; no CI"}]}, {"a": "M1 \u00b7 Import JSON and registers to Tally", "items": [{"i": "Sales and purchase registers: CSV, XLS, XLSX, with rate-line merge", "s": "Built", "n": ""}, {"i": "GSTR-1 JSON sections b2b, cdnr, b2cs", "s": "Built", "n": ""}, {"i": "GSTR-1 JSON sections b2cl, exp, at/atadj, hsn, doc_issue; GSTR-1A", "s": "Not started", "n": ""}, {"i": "Voucher builder for invoices and notes, with 7 pre-post checks", "s": "Built", "n": ""}, {"i": "Post to TallyPrime: one voucher per request, idempotency key, duplicate refusal, unknown result, outbox fallback", "s": "Built", "n": ""}, {"i": "UTF-16 request option and strict office-network host check", "s": "Built", "n": "New in 0.2.0"}, {"i": "Fetch Tally ledger list; create missing ledgers under a chosen group", "s": "Built", "n": ""}, {"i": "Party masters with GSTIN, state and bill-wise details", "s": "Not started", "n": "v2 item V2-2"}, {"i": "Read-back of each voucher from Tally after posting", "s": "Not started", "n": "v2 item V2-1"}, {"i": "Zoho Books journal file export", "s": "Built", "n": ""}, {"i": "Zoho Books API (OAuth, .in region)", "s": "Not started", "n": ""}, {"i": "Proof against a real TallyPrime company", "s": "Not started", "n": "Tested on a stand-in server only"}]}, {"a": "M2 \u00b7 GSTR-2B reconciliation", "items": [{"i": "Passes P1 to P5, AMBIGUOUS, NOT_CAPTURED, VALUE_DIFF buckets", "s": "Built", "n": ""}, {"i": "Decisions: accept, reject, add to purchases, raise query, remark; R3 export", "s": "Built", "n": ""}, {"i": "RCM, ITC blocked u/s 17(5), 180-day unpaid", "s": "Partial", "n": "RCM shown in R2 and blocked from posting; 17(5) and 180-day not built"}, {"i": "Carry-forward from earlier periods", "s": "Not started", "n": ""}, {"i": "Vendor follow-up letters", "s": "Partial", "n": "Queries go to Q1 and export as R5"}]}, {"a": "M3 \u00b7 GSTR-1 and GSTR-3B working papers", "items": [{"i": "R1 GSTR-1 summary by section, type and rate, with document list", "s": "Built", "n": ""}, {"i": "R2 GSTR-3B: 3.1(a), 4A(3), 4A(5), 4B, with ITC per books", "s": "Built", "n": ""}, {"i": "Full GSTR-1 tables: B2CS by POS, HSN, documents issued, amendments", "s": "Not started", "n": ""}, {"i": "GSTR-1 JSON for upload", "s": "Not started", "n": ""}, {"i": "GSTR-3B credit utilisation (s.49, Rule 88A)", "s": "Not started", "n": ""}, {"i": "Three-way tie: books, GSTR-1, GSTR-3B", "s": "Not started", "n": ""}, {"i": "Working-paper bundle .vfwp with sign-off", "s": "Not started", "n": ""}]}, {"a": "M4 \u00b7 Bank statement analyser", "items": [{"i": "Statement import: CSV, XLS, XLSX with header detection", "s": "Built", "n": ""}, {"i": "Balance continuity, swapped-column detection, repeated rows across imports", "s": "Built", "n": ""}, {"i": "Opening and closing balances; R10 Receipts & Payments with bank reconciliation", "s": "Built", "n": "New in 0.2.0"}, {"i": "Classification: rule, memory, library, Suspense; B2 groups", "s": "Built", "n": ""}, {"i": "PDF statements, password-protected PDFs, OCR", "s": "Not started", "n": ""}, {"i": "Bank presets; UTR and VPA as separate fields", "s": "Partial", "n": "Reference column read; no VPA field"}, {"i": "Auditor flags", "s": "Partial", "n": "Cash receipt of 2 lakh or more is flagged; 40A(3), round-sum, weekend and TDS-like flags not built"}, {"i": "Contra pairing across banks; BRS against the Tally bank book", "s": "Not started", "n": ""}, {"i": "Client query pack .vfq", "s": "Partial", "n": "R5 XLSX today"}]}, {"a": "Self-learning and AI", "items": [{"i": "Corrections to proposals (3 or more, 80% agreement) to approval in L2", "s": "Built", "n": ""}, {"i": "L4 Learner health: coverage, replay test, precision per rule, conflicts", "s": "Built", "n": "New in 0.2.0"}, {"i": "Rule library, opt-in per client", "s": "Built", "n": ""}, {"i": "Similarity worker, extra features, rule ageing, split proposals", "s": "Not started", "n": "v2 items F1 to F4"}, {"i": "Model worker (cloud or local LLM, masked)", "s": "Partial", "n": "S4 masking preview only; no calls are sent"}, {"i": "AI governance controls shown in S4", "s": "Built", "n": ""}]}, {"a": "Reports, help and tests", "items": [{"i": "R1 to R10 on screen and in XLSX: Arial 14/12 pt, client, user, time, chain head", "s": "Built", "n": ""}, {"i": "H1 Help in ASD-STE100 wording; F1 per screen", "s": "Built", "n": "New in 0.2.0"}, {"i": "PDF summary of reports", "s": "Not started", "n": ""}, {"i": "21 unit tests; clippy clean", "s": "Built", "n": ""}, {"i": "API scenario and browser (Playwright) tests", "s": "Partial", "n": "Run each release, but the scripts are not yet in the repository"}, {"i": "Property tests, golden XML in a real Tally, frozen 1,000-line bank set", "s": "Not started", "n": ""}]}], "next": [{"v": "0.2.x", "f": "Your Windows test", "s": "Fix what your Notepad feedback lists. Move the API and browser test scripts into the repository."}, {"v": "0.3", "f": "Prove Tally", "s": "Golden vouchers imported into a real TallyPrime company. Read-back verification (V2-1). Party masters with GST details (V2-2)."}, {"v": "0.4", "f": "Returns papers", "s": "Full GSTR-1 tables and upload JSON; 3B utilisation; three-way tie."}, {"v": "0.5", "f": "Bank depth", "s": "PDF statements and OCR; 40A(3), round-sum and TDS-like flags; contra pairing; BRS against Tally."}, {"v": "0.6", "f": "Learner v2", "s": "Similarity worker, rule ageing and split proposals (F1 to F4); optional masked model worker (F7)."}, {"v": "0.7", "f": "Hardening", "s": "SQLCipher, roles and sign-off, period lock, backups, installer, code signing, SBOM in CI."}, {"v": "1.0", "f": "Release", "s": "All v1.0 plan items closed; reviewer sign-off on two anonymised client periods."}], "tot": [26, 9, 23]};
+
+// hero window rows (demo)
+const W=[["03-04","NEFT TIRUPUR GARMENTS","Tirupur Garments Exports","Rule 6","","4,20,000.00","28,21,906.10"],["05-04","TNEB TANGEDCO 0412","Power & Fuel","Rule 1","1,72,000.00","","26,49,906.10"],["08-04","UPI/K MURUGAN/rent","Rent","Memory 3×","45,000.00","","26,04,906.10"],["12-04","IMPS 611233 SRI VEL","Suspense","Unmatched","38,500.00","","25,66,406.10"],["15-04","GST PMT CPIN 2604","GST Cash Ledger","Rule 2","2,14,350.00","","23,52,056.10"],["21-04","CASH DEP-BR 0247","Suspense","Unmatched","","2,40,000.00","25,92,056.10"]];
+$("#wrows").innerHTML=W.map((r,i)=>`<tr class="${i===2?"sel":""}"><td class="num">${r[0]}</td><td>${esc(r[1])}</td><td class="${r[2]==="Suspense"?"c-open":""}">${esc(r[2])}</td><td class="num hx" style="color:var(--ink3)">${esc(r[3])}</td><td class="r hx">${r[4]}</td><td class="r hx">${r[5]}</td><td class="r fz">${r[6]}</td></tr>`).join("");
+
+// verdict and status
+const [tb,tp,tn]=ST.tot,tt=tb+tp+tn,pc=x=>(100*x/tt).toFixed(1)+"%";
+const bar=(b,p,n)=>{const t=b+p+n||1;return `<i style="width:${100*b/t}%;background:var(--ok)"></i><i style="width:${100*p/t}%;background:var(--diff)"></i><i style="width:${100*n/t}%;background:var(--open)"></i>`;};
+$("#vtot").textContent=`${tb} of ${tt} plan items built`;
+$("#vbar").innerHTML=bar(tb,tp,tn);
+$("#stitle").textContent=`${tb} built, ${tp} partial, ${tn} not started`;
+$("#areas").innerHTML=ST.areas.map(a=>{const c=s=>a.items.filter(x=>x.s===s).length;const b=c("Built"),p=c("Partial"),n=c("Not started");
+ return `<div class="area"><b>${esc(a.a)}</b><div class="bar" role="img" aria-label="${b} built, ${p} partial, ${n} not started">${bar(b,p,n)}</div><small>${b} · ${p} · ${n}</small></div>`;}).join("");
+const draw=f=>{$("#sbody").innerHTML=ST.areas.map(a=>{const its=a.items.filter(x=>f==="all"||x.s===f);if(!its.length)return "";
+ return `<tr class="grp"><td colspan="3">${esc(a.a)}</td></tr>`+its.map(x=>`<tr><td>${esc(x.i)}</td><td><span class="pill p-${x.s.split(" ")[0]}">${esc(x.s)}</span></td><td class="note">${esc(x.n)}</td></tr>`).join("");}).join("");};
+document.querySelectorAll(".filters button").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".filters button").forEach(x=>x.setAttribute("aria-pressed",x===b));draw(b.dataset.f);}));
+draw("all");
+$("#road").innerHTML=ST.next.map((r,i)=>`<div class="${i===0?"now":""}"><b>${esc(r.v)}</b><h3>${esc(r.f)}</h3><p>${esc(r.s)}</p></div>`).join("");
+
+// recon buckets from the demo run
+const BK=[["MATCHED",7,"var(--ok)"],["ONLY_2B",3,"var(--open)"],["AMBIGUOUS",2,"var(--diff)"],["PROPOSED",1,"var(--diff)"],["VALUE_DIFF",1,"var(--diff)"],["ONLY_BOOKS",1,"var(--open)"]],mx=7;
+$("#buckets").innerHTML=BK.map(([k,n,c])=>`<div style="display:grid;grid-template-columns:120px minmax(0,1fr) 28px;gap:10px;align-items:center;margin:8px 0"><span class="num" style="font-size:14px">${k}</span><div class="bar" style="margin:0;height:18px"><i style="width:${100*n/mx}%;background:${c}"></i></div><b class="num">${n}</b></div>`).join("");
+
+// help
+const show=id=>{const h=HELP.find(x=>x.id===id)||HELP[0];
+ document.querySelectorAll("#hnav button").forEach(b=>b.setAttribute("aria-current",b.dataset.h===h.id));
+ $("#hart").innerHTML=`<h2>${esc(h.t)}</h2>${h.refs.length?`<p>${h.refs.map(r=>`<span class="ref">${r}</span>`).join(" ")}</p>`:""}${h.mock?`<div class="mkscroll">${mk(h.mock)}</div>`:""}${h.body}`;
+ try{localStorage.setItem("vfGuideTopic",h.id);}catch(e){}};
+$("#hnav").innerHTML=HELP.map(h=>`<button id="h-${h.id}" data-h="${h.id}">${esc(h.t)}</button>`).join("");
+document.querySelectorAll("#hnav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.h)));
+let start="flow";try{start=localStorage.getItem("vfGuideTopic")||"flow";}catch(e){}
+show(start);
+}
+</script>
+</body>
+</html>

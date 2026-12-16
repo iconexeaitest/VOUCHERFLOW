@@ -25,6 +25,12 @@ A working prototype of the auditor's posting desk for TallyPrime. It runs as one
 
 To back up a client, copy its `.vfw` file. The audit trail, the posting register and the import register all travel inside it.
 
+## Guide and build status
+
+- `docs/VoucherFlow_Guide.html`: a visual guide with the workflow, the main mechanisms, every help topic and the build status. Open it in a browser.
+- `docs/07_Build_Status.md`: what is built, partial and not started against the v1.0 plan.
+- To rebuild both after a change: `python3 docs/guide_src/build.py` from the repository root.
+
 ## Screens
 
 The menu runs in this order:

@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoucherFlow guide</title>
+<meta name="claude:search" content="A visual guide to VoucherFlow, a desktop posting and reconciliation desk that sits beside TallyPrime and Zoho Books. It shows the workflow, the bank classification and learning loop, the GSTR-2B matching passes, posting statuses and the Receipts and Payments statement as diagrams, then every help topic with a drawn example screen, and a build-status board for version 0.2.0. Also known as a user manual or product handbook.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Ubuntu:wght@400;500;700&family=Ubuntu+Mono:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#F4F3F2,#170C13);--surface:light-dark(#FFFFFF,#22131D);--bind:light-dark(#FBFAF9,#1C0F18);
+ --ink:light-dark(#26131F,#F3ECE8);--ink2:light-dark(#6B5E66,#C9BBC3);--ink3:light-dark(#766A70,#A8979F);
+ --line:light-dark(#E2DDDA,#3D2A36);--line2:light-dark(#EFECEA,#2E1E29);
+ --accent:#E95420;--aub:light-dark(#77216F,#C77DBF);
+ --ok:light-dark(#3B7D3A,#79C377);--diff:light-dark(#A86400,#E3A33C);--open:light-dark(#B3261E,#F2877F);
+ --f-head:"Ubuntu",Arial,sans-serif;--f-body:"Montserrat",Arial,sans-serif;--f-num:"Ubuntu Mono",Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--f-body);overflow-x:clip}
+h1,h2,h3{font-family:var(--f-head);line-height:1.1;margin:0}
+h1{font-size:clamp(34px,5vw,52px);font-weight:700}
+h2{font-size:clamp(26px,3.2vw,34px);font-weight:700;margin-bottom:10px}
+h3{font-size:19px;font-weight:500;margin:22px 0 8px}
+p{margin:0 0 12px;max-width:70ch}
+a{color:inherit}
+.band{padding-block:clamp(28px,4vw,60px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{font-size:17px;color:var(--ink2)}
+.num{font-family:var(--f-num)}
+pre,.scroll{overflow-x:auto}
+
+/* hero: off-white binding with an accent spine, like the app */
+.hero{background:var(--bind);border-bottom:1px solid var(--line);position:relative}
+.hero::before{content:"";position:absolute;inset:0 auto 0 0;width:6px;background:var(--accent)}
+.hgrid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,4vw,48px);align-items:center}
+.stamp{display:inline-block;font:700 15px var(--f-num);border:2px solid var(--accent);border-radius:4px;padding:1px 8px;margin-bottom:14px}
+.verdict{margin-top:20px;border-left:3px solid var(--aub);padding:4px 0 4px 14px}
+.verdict b{font-size:30px;font-family:var(--f-head)}
+.verdict span{display:block;color:var(--ink2);font-size:15px}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:10px 0 6px;background:var(--line2)}
+.bar i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--ink2)}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:var(--c)}
+
+/* app window picture */
+.win{background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 18px 40px -18px rgba(38,19,31,.35);overflow:hidden;font-size:12.5px}
+.win .top{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line2);font-family:var(--f-head);font-weight:700}
+.win .top small{font:500 12px var(--f-body);color:var(--ink3);margin-left:auto}
+.win .body{display:grid;grid-template-columns:minmax(0,1fr)}
+.win nav{display:none;background:var(--bind);border-right:1px solid var(--line2);padding:8px 0;font-size:11.5px}
+.win nav div{padding:4px 10px;color:var(--ink2)}
+.win nav div b{font:700 10px var(--f-num);margin-right:6px;color:var(--ink3)}
+.win nav .on{border-left:3px solid var(--accent);background:var(--surface);color:var(--ink);padding-left:7px}
+.win table{width:100%;border-collapse:collapse}
+.win th{font-size:10px;text-align:left;padding:6px 8px;border-bottom:1.5px solid var(--ink);text-transform:uppercase;letter-spacing:.03em}
+.win td{padding:7px 8px;border-bottom:1px solid var(--line2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.win td.r,.win th.r{text-align:right;font-family:var(--f-num)}
+.win .fz{background:color-mix(in srgb,var(--line2) 60%,transparent);border-left:1px solid var(--line)}
+.win tr.sel td{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.chip{display:inline-block;font:700 10px var(--f-num);border:1px solid currentColor;border-radius:3px;padding:0 4px}
+.c-ok{color:var(--ok)}.c-diff{color:var(--diff)}.c-open{color:var(--open)}
+.cap{font-size:13px;color:var(--ink3);margin-top:8px}
+
+/* section links */
+.links{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.links .scroll{display:flex;gap:4px;padding:8px max(5vw,16px);white-space:nowrap}
+.links a{flex:none;text-decoration:none;font-size:14px;padding:10px 12px;border-radius:6px;min-height:44px;display:flex;align-items:center}
+.links a:hover,.links a:focus-visible{background:var(--line2);outline:none}
+@media(max-width:900px){.links{position:static}}
+
+/* diagrams */
+.alt{background:var(--surface);border-block:1px solid var(--line)}
+figure{margin:18px 0 0}
+figure svg{display:block;width:100%;height:auto;max-width:1240px;color:var(--ink)}
+figcaption{font-size:14px;color:var(--ink2);margin-top:8px;max-width:80ch}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+.steps{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:8px}
+.steps li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;align-items:start;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.steps li b{font:700 14px var(--f-num);color:var(--accent)}
+.steps li span{font-size:15px}
+.eq{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin-top:14px}
+.eq div{flex:1 1 140px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px}
+.eq div b{display:block;font:700 26px var(--f-head)}
+.eq div small{color:var(--ink2);font-size:14px}
+.eq .op{flex:0 0 auto;border:0;background:none;display:flex;align-items:center;font:700 28px var(--f-head);color:var(--accent);padding:0 2px}
+.eq .d{border-color:var(--accent);border-width:2px}
+
+/* help */
+.hl{display:grid;grid-template-columns:250px minmax(0,1fr);gap:28px;align-items:start}
+.hl nav{position:sticky;top:76px;display:flex;flex-direction:column;gap:2px}
+.hl nav button{all:unset;cursor:pointer;padding:9px 12px;border-left:3px solid transparent;border-radius:0 6px 6px 0;font-size:15px;min-height:24px}
+.hl nav button:hover{background:var(--line2)}
+.hl nav button[aria-current="true"]{border-left-color:var(--accent);font-weight:600;background:var(--surface)}
+.hl nav button:focus-visible{outline:2px solid var(--accent)}
+.hl article{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:clamp(16px,3vw,28px);font-size:16px}
+.hl article h2{font-size:28px}
+.hl article ol,.hl article ul{padding-left:22px;margin:6px 0 12px}
+.hl article li{margin:4px 0}
+.ref{font:700 12px var(--f-num);border:1.5px solid var(--accent);border-radius:3px;padding:0 4px}
+.warn{border-left:3px solid var(--diff);padding:8px 12px;background:color-mix(in srgb,var(--diff) 8%,transparent);margin:12px 0;border-radius:0 6px 6px 0}
+.mk{border:1px solid var(--line);border-radius:8px;background:var(--surface);margin:14px 0 4px;overflow:hidden;font-size:11px;user-select:none}
+.mk .tb{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line2)}
+.mk .tb b{font:700 11px var(--f-num);border:1.5px solid var(--accent);border-radius:3px;padding:0 5px}
+.mk .cm{display:flex;flex-wrap:wrap;gap:5px;padding:6px 10px;border-bottom:1px solid var(--line2)}
+.mk .cm span{border:1px solid var(--line);border-radius:3px;padding:1px 7px}
+.mk .cm span.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.mk .ts{display:flex;gap:14px;padding:5px 10px;border-bottom:1px solid var(--line2);color:var(--ink3)}
+.mk .ts span:first-child{border-bottom:2px solid var(--accent);color:var(--ink)}
+.mk .bd{display:grid;grid-template-columns:minmax(0,1fr) 170px}
+.mk .bd.nd{grid-template-columns:1fr}
+.mk table{width:100%;border-collapse:collapse}
+.mk th{text-align:left;font-weight:600;padding:4px 8px;border-bottom:1px solid var(--line)}
+.mk td{padding:5px 8px;border-bottom:1px solid var(--line2)}
+.mk td i{display:block;height:6px;border-radius:3px;background:var(--line2)}
+.mk tr.sel td{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.mk th.fr,.mk td.fr{border-left:1px solid var(--line);background:color-mix(in srgb,var(--line2) 50%,transparent)}
+.mk .dr{border-left:1px solid var(--line2);padding:6px 9px}
+.mk .dr h6{margin:6px 0 3px;font-size:10px;text-transform:uppercase;letter-spacing:.05em}
+.mk .dr i{display:block;height:6px;border-radius:3px;background:var(--line2);margin:4px 0}
+.mk .fm{padding:10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}
+.mk .fm div{display:flex;flex-direction:column;gap:3px}
+.mk .fm i{height:18px;border:1px solid var(--line);border-radius:3px}
+.mkc{font-size:13px;color:var(--ink3);margin-bottom:10px}
+.mkscroll{overflow-x:auto}
+
+/* status */
+.areas{display:grid;gap:10px;margin-top:16px}
+.area{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr) 120px;gap:14px;align-items:center}
+.area b{font-weight:600;font-size:15px}
+.area .bar{margin:0}
+.area small{font:14px var(--f-num);color:var(--ink2);text-align:right}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 10px}
+.filters button{font:500 15px var(--f-body);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:0 16px;min-height:44px;cursor:pointer}
+.filters button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);font-weight:700}
+.filters button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+table.st{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:8px;font-size:15px}
+table.st th{text-align:left;padding:9px 12px;border-bottom:1.5px solid var(--ink);font-size:13px}
+table.st td{padding:9px 12px;border-bottom:1px solid var(--line2);vertical-align:top}
+table.st tr.grp td{background:var(--bind);font-family:var(--f-head);font-weight:700;font-size:16px;padding-top:14px}
+.pill{display:inline-block;font:700 12px var(--f-body);border-radius:12px;padding:2px 10px;white-space:nowrap;color:#fff}
+.p-Built{background:var(--ok)}.p-Partial{background:var(--diff)}.p-Not{background:var(--open)}
+.note{color:var(--ink2);font-size:14px}
+.road{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin-top:16px}
+.road div{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--line);border-radius:8px;padding:12px}
+.road div.now{border-top-color:var(--accent)}
+.road div b{font:700 20px var(--f-num)}
+.road div h3{font-size:16px;margin:4px 0 6px}
+.road div p{font-size:14px;color:var(--ink2);margin:0}
+footer{font-size:14px;color:var(--ink2)}
+@media(max-width:1000px){.road{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:820px){.hgrid,.two,.hl{grid-template-columns:minmax(0,1fr)}.hl nav{position:static;flex-direction:row;flex-wrap:wrap}.hl nav button{border-left:0;border-bottom:3px solid transparent;border-radius:6px 6px 0 0}.hl nav button[aria-current="true"]{border-bottom-color:var(--accent)}.area{grid-template-columns:minmax(0,1fr) 90px}.area .bar{grid-column:1/-1;order:3}.win .body{grid-template-columns:minmax(0,1fr)}.win .hx{display:none}.win td{max-width:92px}.win td,.win th{padding-inline:6px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--ink3)}.stack td:empty{display:none}.stack tr.grp td{padding-inline-start:12px}.stack tr.grp td::before{display:none}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+ <div class="wrap hgrid">
+  <div>
+   <span class="stamp">v0.2.0</span>
+   <h1>VoucherFlow guide</h1>
+   <p class="lead" style="margin-top:14px">VoucherFlow is a posting and reconciliation desk that sits beside TallyPrime and Zoho Books. It imports client files, checks every entry, posts only what passes, and keeps a hash-chained record of each step.</p>
+   <div class="verdict">
+    <b id="vtot"></b>
+    <span>All four modules work end to end at their core. They are not complete against the v1.0 plan. Posting has been tested on a stand-in Tally server only.</span>
+    <div class="bar" id="vbar" aria-hidden="true"></div>
+    <div class="legend"><span style="--c:var(--ok)">Built</span><span style="--c:var(--diff)">Partial</span><span style="--c:var(--open)">Not started</span></div>
+   </div>
+  </div>
+  <div>
+   <div class="win" role="img" aria-label="The B1 bank statement screen: each row shows its ledger and how it got it, and the Balance column stays frozen on the right.">
+    <div class="top"><span class="stamp" style="margin:0;font-size:12px;padding:0 6px">B1</span>Bank statement<small>HDFC Bank CA 4471 · 16 rows</small></div>
+    <div class="body">
+     <nav><div><b>C2</b>Import inbox</div><div><b>P1</b>Sales</div><div><b>P3</b>2B recon</div><div class="on"><b>B1</b>Bank statement</div><div><b>B2</b>Suspense</div><div><b>B3</b>Balances</div><div><b>L4</b>Learner</div><div><b>R10</b>R&amp;P</div><div><b>H1</b>Help</div></nav>
+     <div class="scroll"><table>
+      <thead><tr><th>Date</th><th>Narration</th><th>Ledger</th><th class="hx">Basis</th><th class="r hx">Payment</th><th class="r hx">Receipt</th><th class="r fz">Balance</th></tr></thead>
+      <tbody id="wrows"></tbody>
+     </table></div>
+    </div>
+   </div>
+   <p class="cap">Example screen. The client and the figures are not real.</p>
+  </div>
+ </div>
+</header>
+
+<div class="links"><div class="scroll">
+ <a href="#workflow">Workflow</a><a href="#bank">Bank and learning</a><a href="#recon">2B matching</a><a href="#posting">Posting statuses</a><a href="#rp">Receipts &amp; Payments</a><a href="#help">Help topics</a><a href="#status">Build status</a><a href="#next">Next releases</a>
+</div></div>
+
+<section class="band" id="workflow"><div class="wrap">
+ <h2>One path from client file to audit trail</h2>
+ <p class="lead">Each file gets a SHA-256 hash on import. Each entry passes the checks before it can post. Each attempt, and Tally's answer, goes into the audit trail.</p>
+ <figure>
+  <div class="scroll"><svg viewBox="0 0 1200 250" role="img" aria-label="Workflow: client files are imported and hashed, checked, reviewed in posting screens, then posted to Tally or written to a file, and every step is recorded in reports R6 to R9." style="min-width:760px">
+   <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+   <g font-family="Montserrat,Arial" font-size="13" fill="currentColor">
+    <g stroke="currentColor" stroke-width="1.5" fill="none">
+     <rect x="10" y="40" width="160" height="96" rx="8"/><rect x="230" y="40" width="160" height="96" rx="8"/><rect x="450" y="40" width="190" height="96" rx="8"/><rect x="700" y="40" width="160" height="96" rx="8" stroke="#E95420" stroke-width="2.5"/>
+     <rect x="930" y="10" width="250" height="44" rx="8"/><rect x="930" y="66" width="250" height="44" rx="8"/><rect x="930" y="122" width="250" height="44" rx="8"/>
+     <rect x="230" y="196" width="950" height="44" rx="8" stroke-dasharray="5 4"/>
+     <line x1="170" y1="88" x2="226" y2="88" marker-end="url(#ar)"/><line x1="390" y1="88" x2="446" y2="88" marker-end="url(#ar)"/><line x1="640" y1="88" x2="696" y2="88" marker-end="url(#ar)"/>
+     <path d="M860 88 C895 88 895 32 926 32" marker-end="url(#ar)"/><line x1="860" y1="88" x2="926" y2="88" marker-end="url(#ar)"/><path d="M860 88 C895 88 895 144 926 144" marker-end="url(#ar)"/>
+     <line x1="310" y1="136" x2="310" y2="192" marker-end="url(#ar)"/><line x1="780" y1="136" x2="780" y2="192" marker-end="url(#ar)"/>
+    </g>
+    <text x="90" y="80" text-anchor="middle" font-weight="700">Client files</text><text x="90" y="100" text-anchor="middle" font-size="12">registers, JSON,</text><text x="90" y="116" text-anchor="middle" font-size="12">bank statements</text>
+    <text x="310" y="80" text-anchor="middle" font-weight="700">C2 Import</text><text x="310" y="100" text-anchor="middle" font-size="12">hash, rows read,</text><text x="310" y="116" text-anchor="middle" font-size="12">balance check</text>
+    <text x="545" y="80" text-anchor="middle" font-weight="700">Review</text><text x="545" y="100" text-anchor="middle" font-size="12">P1 P2 P3 B1 B2</text><text x="545" y="116" text-anchor="middle" font-size="12">ledgers, recon, queries</text>
+    <text x="780" y="80" text-anchor="middle" font-weight="700">7 checks</text><text x="780" y="100" text-anchor="middle" font-size="12">fail = blocked,</text><text x="780" y="116" text-anchor="middle" font-size="12">never posted</text>
+    <text x="1055" y="37" text-anchor="middle">TallyPrime, port 9000</text><text x="1055" y="93" text-anchor="middle">Tally XML file (outbox)</text><text x="1055" y="149" text-anchor="middle">Zoho Books journal file</text>
+    <text x="705" y="223" text-anchor="middle" font-weight="700">Audit trail: R6 imports · R7 postings · R8 completeness · R9 hash chain</text>
+    <text x="318" y="170" font-size="12">records batch</text><text x="788" y="170" font-size="12">records each attempt and Tally's answer</text>
+   </g>
+  </svg></div>
+  <figcaption>The checks sit between review and posting. An entry that fails a check is blocked. If Tally does not answer, VoucherFlow writes the voucher to the outbox and marks it as exported.</figcaption>
+ </figure>
+</div></section>
+
+<section class="band alt" id="bank"><div class="wrap">
+ <h2>Bank rows get a ledger in a fixed order, and corrections teach the next row</h2>
+ <div class="two">
+  <figure style="margin:0">
+   <svg viewBox="0 0 560 360" role="img" aria-label="Bank classification: a row tries your rules, then memory, then the opt-in library, and falls to Suspense if nothing matches. A person's correction becomes a proposal after three agreeing corrections, and an approved proposal becomes memory or a rule.">
+    <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+    <g font-family="Montserrat,Arial" font-size="13" fill="currentColor">
+     <g stroke="currentColor" stroke-width="1.5" fill="none">
+      <rect x="20" y="20" width="150" height="40" rx="6"/><rect x="20" y="90" width="150" height="40" rx="6"/><rect x="20" y="160" width="150" height="40" rx="6"/><rect x="20" y="230" width="150" height="40" rx="6"/><rect x="20" y="300" width="150" height="40" rx="6" stroke="#B3261E"/>
+      <rect x="330" y="230" width="200" height="40" rx="6"/><rect x="330" y="140" width="200" height="40" rx="6"/><rect x="330" y="50" width="200" height="40" rx="6" stroke="#E95420" stroke-width="2.5"/>
+      <line x1="95" y1="60" x2="95" y2="86" marker-end="url(#ar2)"/><line x1="95" y1="130" x2="95" y2="156" marker-end="url(#ar2)"/><line x1="95" y1="200" x2="95" y2="226" marker-end="url(#ar2)"/><line x1="95" y1="270" x2="95" y2="296" marker-end="url(#ar2)"/>
+      <path d="M170 320 C260 320 260 250 326 250" marker-end="url(#ar2)"/><line x1="430" y1="230" x2="430" y2="184" marker-end="url(#ar2)"/><line x1="430" y1="140" x2="430" y2="94" marker-end="url(#ar2)"/>
+      <path d="M330 70 C250 70 250 110 174 110" marker-end="url(#ar2)"/><path d="M330 70 C230 70 230 40 174 40" marker-end="url(#ar2)"/>
+     </g>
+     <text x="95" y="45" text-anchor="middle" font-weight="700">Bank row</text><text x="95" y="115" text-anchor="middle">1 · Your rule</text><text x="95" y="185" text-anchor="middle">2 · Memory</text><text x="95" y="255" text-anchor="middle">3 · Library (opt-in)</text><text x="95" y="325" text-anchor="middle">4 · Suspense</text>
+     <text x="430" y="255" text-anchor="middle">Person sets ledger</text><text x="430" y="165" text-anchor="middle">3+ corrections, 80% agree</text><text x="430" y="75" text-anchor="middle" font-weight="700">L2 approve</text>
+     <text x="105" y="80" font-size="11">no match</text><text x="105" y="150" font-size="11">no match</text><text x="105" y="220" font-size="11">no match</text>
+     <text x="245" y="300" font-size="11">correction</text><text x="438" y="212" font-size="11">learner</text><text x="438" y="122" font-size="11">proposal</text>
+     <text x="226" y="32" font-size="11">as rule</text><text x="232" y="104" font-size="11">as memory</text>
+    </g>
+   </svg>
+   <figcaption>The first match wins, and the row shows its basis: Rule 4, Memory 3×, Library, User or Unmatched. VoucherFlow never posts a Suspense row.</figcaption>
+  </figure>
+  <div>
+   <h3>How L4 measures the learner</h3>
+   <p>L4 runs on the PC and sends nothing to an AI service. It shows three measures:</p>
+   <ul class="steps">
+    <li><b>Cover</b><span>The share of rows that got a ledger without a person, by basis.</span></li>
+    <li><b>Replay</b><span>The classifier runs again on rows that a person classified. Precision is the share of its answers that agree. The rules-only score is the fair one, because memory comes from the same rows.</span></li>
+    <li><b>Rules</b><span>Rows per rule, and how often a person changed the result. Three or more overrides with precision under 80% marks the rule for review.</span></li>
+   </ul>
+   <p style="margin-top:14px">Two statement checks come before classification. The running balance must carry from row to row. If it fits better with the withdrawal and deposit columns swapped, the import stops and asks.</p>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="recon"><div class="wrap">
+ <h2>2B matching runs strict passes first and never guesses between equal keys</h2>
+ <div class="two">
+  <ol class="steps">
+   <li><b>P1</b><span>GSTIN, document type, normalised number and date agree.</span></li>
+   <li><b>P2</b><span>The PAN inside the GSTIN replaces the GSTIN, for a supplier registered in another state.</span></li>
+   <li><b>P3</b><span>GSTIN and number agree; the dates are inside the window set in S2 (30 days by default).</span></li>
+   <li><b>P4</b><span>PAN and number agree, inside the same window.</span></li>
+   <li><b>P5</b><span>The number differs by one edit (a swap of two digits counts as one), the value is in tolerance. A proposal only: a person accepts or rejects it.</span></li>
+  </ol>
+  <div>
+   <h3>Result buckets in the demo period</h3>
+   <div id="buckets"></div>
+   <p class="cap">Sample run on the demo workspace. AMBIGUOUS means two or more rows share one key, so VoucherFlow does not choose.</p>
+  </div>
+ </div>
+</div></section>
+
+<section class="band alt" id="posting"><div class="wrap">
+ <h2>Every posting attempt ends in one named status</h2>
+ <figure>
+  <div class="scroll"><svg viewBox="0 0 1200 270" role="img" aria-label="Posting statuses: a checked voucher becomes posted, rejected, duplicate, exported or unknown; a voucher that fails checks is blocked; an unknown result is resolved by a person in R7 as confirmed posted or confirmed not posted." style="min-width:760px">
+   <defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+   <g font-family="Montserrat,Arial" font-size="13" fill="currentColor">
+    <g stroke="currentColor" stroke-width="1.5" fill="none">
+     <rect x="20" y="105" width="150" height="56" rx="8"/><rect x="250" y="105" width="150" height="56" rx="8"/>
+     <rect x="250" y="205" width="150" height="44" rx="8" stroke="#B3261E"/>
+     <rect x="520" y="10" width="170" height="40" rx="8" stroke="#3B7D3A" stroke-width="2"/><rect x="520" y="62" width="170" height="40" rx="8" stroke="#B3261E"/><rect x="520" y="114" width="170" height="40" rx="8"/><rect x="520" y="166" width="170" height="40" rx="8"/><rect x="520" y="218" width="170" height="40" rx="8" stroke="#A86400" stroke-width="2"/>
+     <rect x="800" y="190" width="170" height="40" rx="8" stroke="#3B7D3A"/><rect x="800" y="236" width="170" height="30" rx="8"/>
+     <line x1="170" y1="133" x2="246" y2="133" marker-end="url(#ar3)"/><path d="M95 161 C95 227 180 227 246 227" marker-end="url(#ar3)"/>
+     <path d="M400 133 C460 133 460 30 516 30" marker-end="url(#ar3)"/><path d="M400 133 C470 133 470 82 516 82" marker-end="url(#ar3)"/><line x1="400" y1="133" x2="516" y2="134" marker-end="url(#ar3)"/><path d="M400 133 C470 133 470 186 516 186" marker-end="url(#ar3)"/><path d="M400 133 C460 133 460 238 516 238" marker-end="url(#ar3)"/>
+     <path d="M690 238 C750 238 750 210 796 210" marker-end="url(#ar3)"/><path d="M690 238 C750 238 750 251 796 251" marker-end="url(#ar3)"/>
+    </g>
+    <text x="95" y="130" text-anchor="middle" font-weight="700">Voucher built</text><text x="95" y="148" text-anchor="middle" font-size="12">idempotency key</text>
+    <text x="325" y="130" text-anchor="middle" font-weight="700">Checks pass</text><text x="325" y="148" text-anchor="middle" font-size="12">send one voucher</text>
+    <text x="325" y="232" text-anchor="middle">blocked</text><text x="150" y="220" font-size="11">a check fails</text>
+    <text x="605" y="35" text-anchor="middle">posted · CREATED 1</text><text x="605" y="87" text-anchor="middle">rejected · LINEERROR</text><text x="605" y="139" text-anchor="middle">duplicate · key used</text><text x="605" y="191" text-anchor="middle">exported · Tally offline</text><text x="605" y="243" text-anchor="middle" font-weight="700">unknown · no reply</text>
+    <text x="885" y="215" text-anchor="middle">confirmed posted</text><text x="885" y="256" text-anchor="middle" font-size="12">confirmed not posted</text>
+    <text x="992" y="215" font-size="12">a person checks the Day Book</text><text x="992" y="232" font-size="12">and records it in R7</text>
+   </g>
+  </svg></div>
+  <figcaption>An unknown result blocks a second post of the same voucher until a person resolves it. This is what stops a voucher from going into Tally twice after a timeout.</figcaption>
+ </figure>
+</div></section>
+
+<section class="band" id="rp"><div class="wrap">
+ <h2>R10 rolls each bank forward and proves the closing balance</h2>
+ <p class="lead">One column per bank, a Cash column from the other side of contra entries, and a gross Total.</p>
+ <div class="eq" role="img" aria-label="Opening balance plus receipts less payments equals closing balance, which is compared with the bank statement.">
+  <div><b class="num">24,01,906.10</b><small>A · Opening balance, from B3 or the first statement row</small></div><span class="op">+</span>
+  <div><b class="num">11,59,842.30</b><small>B · Receipts by ledger, Suspense last</small></div><span class="op">−</span>
+  <div><b class="num">24,18,866.00</b><small>C · Payments by ledger, Suspense last</small></div><span class="op">=</span>
+  <div class="d"><b class="num">11,42,882.40</b><small>D · Closing balance. Bank statement: 11,42,882.40. Difference nil.</small></div>
+ </div>
+ <p class="cap">Demo bank account, April 2026. The client is not real.</p>
+ <p style="margin-top:14px">A difference shows in red. Then check, in this order: the opening balance in B3, that every statement for the period is imported, and the balance breaks in B3.</p>
+</div></section>
+
+<section class="band alt" id="help"><div class="wrap">
+ <h2>Help topics, as in the app</h2>
+ <p class="lead">The same text as H1 inside VoucherFlow, written in ASD-STE100 style: short sentences, one instruction in each step. Press F1 in the app to open the topic for the screen you use.</p>
+ <div class="hl" style="margin-top:18px"><nav id="hnav" aria-label="Help topics"></nav><article id="hart" aria-live="polite"></article></div>
+</div></section>
+
+<section class="band" id="status"><div class="wrap">
+ <h2 id="stitle"></h2>
+ <p class="lead">Measured against the v1.0 build plan. Partial means the item works in part and the gap is named in the note.</p>
+ <div class="areas" id="areas"></div>
+ <div class="filters" role="group" aria-label="Show items">
+  <button id="f-all" data-f="all" aria-pressed="true">All</button><button id="f-b" data-f="Built" aria-pressed="false">Built</button><button id="f-p" data-f="Partial" aria-pressed="false">Partial</button><button id="f-n" data-f="Not started" aria-pressed="false">Not started</button>
+ </div>
+ <table class="st stack"><thead><tr><th>Item</th><th>Status</th><th>Note</th></tr></thead><tbody id="sbody"></tbody></table>
+</div></section>
+
+<section class="band alt" id="next"><div class="wrap">
+ <h2>Proof against real Tally comes next, then depth</h2>
+ <p class="lead">Every module posts through Tally, so the 0.3 proof decides the rest. No week estimates are given until then.</p>
+ <div class="road" id="road"></div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+ <p>VoucherFlow is MIT-licensed. Fonts: Montserrat (OFL), Ubuntu and Ubuntu Mono (Ubuntu Font Licence). All clients, parties and figures in this guide are fictional demo data. Source documents: docs/01 build plan, docs/05 Tally integration, docs/06 internal agent framework, docs/07 build status.</p>
+</div></footer>
+
+<script>
+{
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=s=>document.querySelector(s);
+const NAME={C1:"Clients",C2:"Import inbox",C3:"Ledger map",P1:"Sales",P2:"Purchases",P3:"GSTR-2B reconciliation",P4:"GSTR-1 & 3B working",B1:"Bank statement",B2:"Suspense groups",B3:"Statement checks",Q1:"Query register",L1:"Rules",L2:"Proposals",L3:"Rule library",L4:"Learner health",S1:"GST portal",S2:"Tally connection",S3:"Zoho connection",S4:"AI corner",R1:"GSTR-1 working",R2:"GSTR-3B working",R3:"2B reconciliation",R4:"Bank by ledger",R5:"Query register",R6:"Import register",R7:"Posting register",R8:"Completeness",R9:"Audit trail",R10:"Receipts & Payments",H1:"How to use VoucherFlow"};
+/*MKJS*/
+/*HELPJS*/
+const ST=/*STATUS*/;
+
+// hero window rows (demo)
+const W=[["03-04","NEFT TIRUPUR GARMENTS","Tirupur Garments Exports","Rule 6","","4,20,000.00","28,21,906.10"],["05-04","TNEB TANGEDCO 0412","Power & Fuel","Rule 1","1,72,000.00","","26,49,906.10"],["08-04","UPI/K MURUGAN/rent","Rent","Memory 3×","45,000.00","","26,04,906.10"],["12-04","IMPS 611233 SRI VEL","Suspense","Unmatched","38,500.00","","25,66,406.10"],["15-04","GST PMT CPIN 2604","GST Cash Ledger","Rule 2","2,14,350.00","","23,52,056.10"],["21-04","CASH DEP-BR 0247","Suspense","Unmatched","","2,40,000.00","25,92,056.10"]];
+$("#wrows").innerHTML=W.map((r,i)=>`<tr class="${i===2?"sel":""}"><td class="num">${r[0]}</td><td>${esc(r[1])}</td><td class="${r[2]==="Suspense"?"c-open":""}">${esc(r[2])}</td><td class="num hx" style="color:var(--ink3)">${esc(r[3])}</td><td class="r hx">${r[4]}</td><td class="r hx">${r[5]}</td><td class="r fz">${r[6]}</td></tr>`).join("");
+
+// verdict and status
+const [tb,tp,tn]=ST.tot,tt=tb+tp+tn,pc=x=>(100*x/tt).toFixed(1)+"%";
+const bar=(b,p,n)=>{const t=b+p+n||1;return `<i style="width:${100*b/t}%;background:var(--ok)"></i><i style="width:${100*p/t}%;background:var(--diff)"></i><i style="width:${100*n/t}%;background:var(--open)"></i>`;};
+$("#vtot").textContent=`${tb} of ${tt} plan items built`;
+$("#vbar").innerHTML=bar(tb,tp,tn);
+$("#stitle").textContent=`${tb} built, ${tp} partial, ${tn} not started`;
+$("#areas").innerHTML=ST.areas.map(a=>{const c=s=>a.items.filter(x=>x.s===s).length;const b=c("Built"),p=c("Partial"),n=c("Not started");
+ return `<div class="area"><b>${esc(a.a)}</b><div class="bar" role="img" aria-label="${b} built, ${p} partial, ${n} not started">${bar(b,p,n)}</div><small>${b} · ${p} · ${n}</small></div>`;}).join("");
+const draw=f=>{$("#sbody").innerHTML=ST.areas.map(a=>{const its=a.items.filter(x=>f==="all"||x.s===f);if(!its.length)return "";
+ return `<tr class="grp"><td colspan="3">${esc(a.a)}</td></tr>`+its.map(x=>`<tr><td>${esc(x.i)}</td><td><span class="pill p-${x.s.split(" ")[0]}">${esc(x.s)}</span></td><td class="note">${esc(x.n)}</td></tr>`).join("");}).join("");};
+document.querySelectorAll(".filters button").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".filters button").forEach(x=>x.setAttribute("aria-pressed",x===b));draw(b.dataset.f);}));
+draw("all");
+$("#road").innerHTML=ST.next.map((r,i)=>`<div class="${i===0?"now":""}"><b>${esc(r.v)}</b><h3>${esc(r.f)}</h3><p>${esc(r.s)}</p></div>`).join("");
+
+// recon buckets from the demo run
+const BK=[["MATCHED",7,"var(--ok)"],["ONLY_2B",3,"var(--open)"],["AMBIGUOUS",2,"var(--diff)"],["PROPOSED",1,"var(--diff)"],["VALUE_DIFF",1,"var(--diff)"],["ONLY_BOOKS",1,"var(--open)"]],mx=7;
+$("#buckets").innerHTML=BK.map(([k,n,c])=>`<div style="display:grid;grid-template-columns:120px minmax(0,1fr) 28px;gap:10px;align-items:center;margin:8px 0"><span class="num" style="font-size:14px">${k}</span><div class="bar" style="margin:0;height:18px"><i style="width:${100*n/mx}%;background:${c}"></i></div><b class="num">${n}</b></div>`).join("");
+
+// help
+const show=id=>{const h=HELP.find(x=>x.id===id)||HELP[0];
+ document.querySelectorAll("#hnav button").forEach(b=>b.setAttribute("aria-current",b.dataset.h===h.id));
+ $("#hart").innerHTML=`<h2>${esc(h.t)}</h2>${h.refs.length?`<p>${h.refs.map(r=>`<span class="ref">${r}</span>`).join(" ")}</p>`:""}${h.mock?`<div class="mkscroll">${mk(h.mock)}</div>`:""}${h.body}`;
+ try{localStorage.setItem("vfGuideTopic",h.id);}catch(e){}};
+$("#hnav").innerHTML=HELP.map(h=>`<button id="h-${h.id}" data-h="${h.id}">${esc(h.t)}</button>`).join("");
+document.querySelectorAll("#hnav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.h)));
+let start="flow";try{start=localStorage.getItem("vfGuideTopic")||"flow";}catch(e){}
+show(start);
+}
+</script>
+</body>
+</html>
