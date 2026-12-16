@@ -1,0 +1,466 @@
+{
+ "chksum": "demo",
+ "data": {
+  "gstin": "33AAKFK4821R1ZV",
+  "rtnprd": "042026",
+  "version": "1.0",
+  "gendt": "14-05-2026",
+  "docdata": {
+   "b2b": [
+    {
+     "ctin": "33AABCS1429B1Z1",
+     "trdnm": "Shree Lakshmi Cotton",
+     "supfildt": "11-05-2026",
+     "supprd": "042026",
+     "inv": [
+      {
+       "inum": "SLC/101",
+       "dt": "02-04-2026",
+       "val": 420000.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 400000,
+       "igst": 0,
+       "cgst": 10000.0,
+       "sgst": 10000.0,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 5,
+         "txval": 400000,
+         "igst": 0,
+         "cgst": 10000.0,
+         "sgst": 10000.0,
+         "cess": 0
+        }
+       ]
+      },
+      {
+       "inum": "SLC/108",
+       "dt": "09-04-2026",
+       "val": 590625.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 562500,
+       "igst": 0,
+       "cgst": 14062.5,
+       "sgst": 14062.5,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 5,
+         "txval": 562500,
+         "igst": 0,
+         "cgst": 14062.5,
+         "sgst": 14062.5,
+         "cess": 0
+        }
+       ]
+      },
+      {
+       "inum": "SLC/115",
+       "dt": "25-04-2026",
+       "val": 399000.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 380000,
+       "igst": 0,
+       "cgst": 9500.0,
+       "sgst": 9500.0,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 5,
+         "txval": 380000,
+         "igst": 0,
+         "cgst": 9500.0,
+         "sgst": 9500.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ctin": "33AAGFP7731K1Z1",
+     "trdnm": "Palani Chemicals",
+     "supfildt": "11-05-2026",
+     "supprd": "042026",
+     "inv": [
+      {
+       "inum": "PC-2231",
+       "dt": "05-04-2026",
+       "val": 57230.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 48500,
+       "igst": 0,
+       "cgst": 4365.0,
+       "sgst": 4365.0,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 48500,
+         "igst": 0,
+         "cgst": 4365.0,
+         "sgst": 4365.0,
+         "cess": 0
+        }
+       ]
+      },
+      {
+       "inum": "PC-2260",
+       "dt": "22-04-2026",
+       "val": 61360.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 52000,
+       "igst": 0,
+       "cgst": 4680.0,
+       "sgst": 4680.0,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 52000,
+         "igst": 0,
+         "cgst": 4680.0,
+         "sgst": 4680.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ctin": "29AACCK2210M1ZL",
+     "trdnm": "Karnataka Bobbins",
+     "supfildt": "11-05-2026",
+     "supprd": "042026",
+     "inv": [
+      {
+       "inum": "KB/77",
+       "dt": "06-04-2026",
+       "val": 140000.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 125000,
+       "igst": 15000.0,
+       "cgst": 0,
+       "sgst": 0,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 12,
+         "txval": 125000,
+         "igst": 15000.0,
+         "cgst": 0,
+         "sgst": 0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ctin": "33ABEPV6612Q1Z4",
+     "trdnm": "Vel Packaging Solutions",
+     "supfildt": "11-05-2026",
+     "supprd": "042026",
+     "inv": [
+      {
+       "inum": "VPS/1188",
+       "dt": "03-04-2026",
+       "val": 42480.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 36000,
+       "igst": 0,
+       "cgst": 3240.0,
+       "sgst": 3240.0,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 36000,
+         "igst": 0,
+         "cgst": 3240.0,
+         "sgst": 3240.0,
+         "cess": 0
+        }
+       ]
+      },
+      {
+       "inum": "VPS/1201",
+       "dt": "29-04-2026",
+       "val": 25960.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 22000,
+       "igst": 0,
+       "cgst": 1980.0,
+       "sgst": 1980.0,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 22000,
+         "igst": 0,
+         "cgst": 1980.0,
+         "sgst": 1980.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ctin": "33AAQFM3390D1ZA",
+     "trdnm": "Madurai Spares",
+     "supfildt": "11-05-2026",
+     "supprd": "042026",
+     "inv": [
+      {
+       "inum": "MS4410",
+       "dt": "20-04-2026",
+       "val": 21948.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 18600,
+       "igst": 0,
+       "cgst": 1674.0,
+       "sgst": 1674.0,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 18600,
+         "igst": 0,
+         "cgst": 1674.0,
+         "sgst": 1674.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ctin": "33AAACT5521E1ZU",
+     "trdnm": "Texmo Pumps",
+     "supfildt": "11-05-2026",
+     "supprd": "042026",
+     "inv": [
+      {
+       "inum": "TP2026001243",
+       "dt": "14-04-2026",
+       "val": 108560.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 92000,
+       "igst": 0,
+       "cgst": 8280.0,
+       "sgst": 8280.0,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 92000,
+         "igst": 0,
+         "cgst": 8280.0,
+         "sgst": 8280.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ctin": "33AAEFA1180C1Z8",
+     "trdnm": "Anand Oils",
+     "supfildt": "11-05-2026",
+     "supprd": "042026",
+     "inv": [
+      {
+       "inum": "AO/9",
+       "dt": "18-04-2026",
+       "val": 67200.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 64000,
+       "igst": 0,
+       "cgst": 1600.0,
+       "sgst": 1600.0,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 5,
+         "txval": 64000,
+         "igst": 0,
+         "cgst": 1600.0,
+         "sgst": 1600.0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ctin": "27AADCK7741P1ZW",
+     "trdnm": "KPR Logistics",
+     "supfildt": "11-05-2026",
+     "supprd": "042026",
+     "inv": [
+      {
+       "inum": "KPR/2026/441",
+       "dt": "27-04-2026",
+       "val": 17700.0,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "e-Invoice",
+       "irn": "",
+       "irngendate": "",
+       "txval": 15000,
+       "igst": 2700.0,
+       "cgst": 0,
+       "sgst": 0,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 18,
+         "txval": 15000,
+         "igst": 2700.0,
+         "cgst": 0,
+         "sgst": 0,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "cdnr": [
+    {
+     "ctin": "33AABCS1429B1Z1",
+     "trdnm": "Shree Lakshmi Cotton",
+     "supfildt": "11-05-2026",
+     "supprd": "042026",
+     "nt": [
+      {
+       "ntnum": "SLC/CN/04",
+       "dt": "28-04-2026",
+       "typ": "C",
+       "suptyp": "R",
+       "val": 10500,
+       "pos": "33",
+       "rev": "N",
+       "itcavl": "Y",
+       "rsn": "",
+       "diffprcnt": 1,
+       "srctyp": "",
+       "irn": "",
+       "irngendate": "",
+       "txval": 10000,
+       "igst": 0,
+       "cgst": 250,
+       "sgst": 250,
+       "cess": 0,
+       "items": [
+        {
+         "num": 1,
+         "rt": 5,
+         "txval": 10000,
+         "igst": 0,
+         "cgst": 250,
+         "sgst": 250,
+         "cess": 0
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,814 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-accent="orange" data-density="comfort">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VoucherFlow</title>
+<style>
+@font-face{font-family:"Montserrat";font-weight:100 900;font-display:swap;src:url(data:font/woff2;base64,{{MONT}}) format("woff2")}
+@font-face{font-family:"Ubuntu";font-weight:400;src:url(data:font/woff2;base64,{{UB400}}) format("woff2")}
+@font-face{font-family:"Ubuntu";font-weight:500;src:url(data:font/woff2;base64,{{UB500}}) format("woff2")}
+@font-face{font-family:"Ubuntu";font-weight:700;src:url(data:font/woff2;base64,{{UB700}}) format("woff2")}
+@font-face{font-family:"Ubuntu Mono";font-weight:400;src:url(data:font/woff2;base64,{{UM400}}) format("woff2")}
+@font-face{font-family:"Ubuntu Mono";font-weight:700;src:url(data:font/woff2;base64,{{UM700}}) format("woff2")}
+
+:root{
+  --canvas:#F4F3F2; --surface:#FFFFFF; --sunk:#F9F8F8; --bind:#FBFAF9;
+  --ink:#26131F; --ink2:#6B5E66; --ink3:#766A70;
+  --line:#E2DDDA; --line2:#EFECEA;
+  --edit:#FFFAE8; --sel:#F7F0F4;
+  --ok:#3B7D3A; --diff:#A86400; --open:#B3261E;
+  --accent:#E95420;
+  --f-head:"Ubuntu",Arial,sans-serif; --f-body:"Montserrat",Arial,sans-serif; --f-num:"Ubuntu Mono",Consolas,monospace;
+  --row:30px;
+}
+html[data-accent=aubergine]{--accent:#77216F}
+html[data-accent=slate]{--accent:#2F6F8F}
+html[data-theme=dark]{
+  --canvas:#17121A; --surface:#201A22; --sunk:#1B161D; --bind:#E9E4E7;
+  --ink:#EDE6EA; --ink2:#B4A9AF; --ink3:#9C9196;
+  --line:#3A3138; --line2:#2C252B;
+  --edit:#3A3320; --sel:#30232D;
+  --ok:#7BC47A; --diff:#E0A54A; --open:#EF7A70;
+  color-scheme:dark;
+}
+html[data-theme=dark][data-accent=orange]{--accent:#F07A4E}
+html[data-theme=dark][data-accent=aubergine]{--accent:#C46BBB}
+html[data-theme=dark][data-accent=slate]{--accent:#5FA3C4}
+html[data-density=compact]{--row:25px}
+
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--canvas);color:var(--ink);font:500 12.5px/1.45 var(--f-body);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+kbd{font:400 11px var(--f-num);color:var(--ink3);margin-left:6px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+.app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:52px 1fr 28px;height:100vh;border-left:5px solid var(--bind);box-shadow:inset 1px 0 var(--line)}
+.top{display:flex;align-items:center;gap:14px;padding:0 16px;overflow:hidden;min-width:0;background:var(--surface);border-bottom:1px solid var(--line);white-space:nowrap}
+.mark{font:700 16px var(--f-head);letter-spacing:.2px}
+.ws{border:1px solid var(--line);border-radius:4px;padding:5px 11px;background:var(--surface);cursor:pointer}
+.ws b{font-weight:600}
+.search{flex:1 1 160px;min-width:0;max-width:460px;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:4px;padding:5px 10px;background:var(--sunk);color:var(--ink3)}
+.search input{min-width:0;border:0;background:none;outline:0;flex:1;color:var(--ink)}
+.grow{flex:1}
+.new{border:1.5px solid var(--accent);border-radius:4px;background:var(--surface);padding:5px 12px;font-weight:600;cursor:pointer}
+.pill{color:var(--ink2);font-size:11.5px}
+.pill i{font-style:normal;display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:1px}
+.pill i.off{background:var(--ink3)}
+.sw{display:flex;gap:6px;align-items:center}
+.sw button{width:16px;height:16px;border-radius:50%;border:2px solid var(--surface);outline:1px solid var(--line);cursor:pointer;padding:0}
+.sw button[aria-pressed=true]{outline:2px solid var(--ink)}
+.sw input[type=color]{width:18px;height:18px;padding:0;border:1px solid var(--line);border-radius:50%;background:none;cursor:pointer}
+.tb{border:1px solid var(--line);background:var(--surface);border-radius:4px;padding:4px 9px;cursor:pointer;font-size:11.5px}
+
+.body{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:0;min-width:0}
+@media (max-width:1320px){.pill{display:none}}
+
+.rail{background:var(--canvas);border-right:1px solid var(--line);overflow:auto;padding:12px 0 20px}
+.rail h6{margin:16px 18px 5px;font:700 10.5px var(--f-head);letter-spacing:1.3px;text-transform:uppercase;color:var(--ink2);display:flex;gap:8px}
+.rail h6 span{color:var(--ink3);font-family:var(--f-num);letter-spacing:0}
+.rail h6:first-child{margin-top:2px}
+.ri{display:grid;grid-template-columns:30px 1fr auto;align-items:baseline;padding:6px 16px 6px 15px;border-left:3px solid transparent;cursor:pointer;color:var(--ink)}
+.ri:hover{background:var(--surface)}
+.ri .ref{font:700 11.5px var(--f-num);color:var(--ink3)}
+.ri .n{font:400 11.5px var(--f-num);color:var(--ink3)}
+.ri.on{background:var(--surface);border-left-color:var(--accent);font-weight:600}
+.ri.on .ref{color:var(--ink)}
+.ri .warn{color:var(--open)}
+.ri .st-on{color:var(--ok)} .ri .st-off{color:var(--ink3)}
+
+.main{display:grid;grid-template-rows:auto auto auto 1fr;min-width:0;min-height:0;background:var(--surface)}
+.main.page{grid-template-rows:auto 1fr}
+.main[hidden]{display:none}
+.head{display:flex;align-items:center;gap:16px;padding:14px 20px 12px;border-bottom:1px solid var(--line2)}
+.stamp{font:700 19px var(--f-num);border:2px solid var(--accent);padding:2px 9px;border-radius:4px;line-height:1.2}
+.title h1{margin:0;font:500 18px var(--f-head);letter-spacing:.1px}
+.title p{margin:2px 0 0;color:var(--ink2);font-size:11.5px}
+.sign{margin-left:auto;text-align:right;font-size:11.5px;color:var(--ink2);line-height:1.6;white-space:nowrap}
+.sign b{color:var(--ink);font-weight:600}
+
+.cmd{display:flex;align-items:center;gap:6px;padding:8px 20px;border-bottom:1px solid var(--line2);overflow-x:auto;white-space:nowrap}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:4px;padding:5px 12px;cursor:pointer}
+.btn:hover{border-color:var(--ink3)}
+.btn.pri{border:1.5px solid var(--accent);font-weight:600}
+.btn[disabled]{color:var(--ink3);cursor:not-allowed;border-style:dashed}
+.vsep{width:1px;height:18px;background:var(--line);margin:0 6px}
+.why{color:var(--ink3);font-size:11px;margin-left:4px}
+.ghost{border:0;background:none;color:var(--ink2);cursor:pointer;margin-left:auto}
+
+.strip{display:flex;gap:20px;padding:0 20px;border-bottom:1px solid var(--line);height:36px;align-items:stretch;overflow-x:auto;white-space:nowrap}
+.strip button{background:none;border:0;padding:0 1px;cursor:pointer;color:var(--ink2);box-shadow:inset 0 -2px transparent}
+.strip button b{font:700 12px var(--f-num);margin-left:5px;color:var(--ink3)}
+.strip button[aria-selected=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px var(--accent)}
+.strip button[aria-selected=true] b{color:var(--ink)}
+.strip .flag b{color:var(--open)}
+
+.work{display:grid;grid-template-columns:minmax(0,1fr) 316px;min-height:0}
+.work.nodrawer{grid-template-columns:minmax(0,1fr)}
+.work.nodrawer .drawer{display:none}
+
+.gridwrap{position:relative;min-width:0;min-height:0;display:grid;grid-template-rows:1fr auto}
+.grid{overflow:auto;min-width:0;min-height:0}
+table{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12px}
+th{position:sticky;top:0;z-index:3;background:var(--surface);text-align:left;font:500 11px var(--f-head);letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);padding:8px 8px;border-bottom:2px solid var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+td{height:var(--row);padding:0 8px;border-bottom:1px solid var(--line2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--surface)}
+.num{text-align:right}
+td.num{font:400 13px var(--f-num)}
+td.rn{color:var(--ink3);font:400 11px var(--f-num);text-align:right;background:var(--sunk)}
+td.tk{text-align:center;font:700 13px var(--f-num);padding:0}
+.tk.ok{color:var(--ok)} .tk.q{color:var(--open)} .tk.d{color:var(--diff)}
+td.ed{background:var(--edit)}
+td.mono{font:400 12px var(--f-num);color:var(--ink2)}
+td.meth{font:400 11.5px var(--f-num);color:var(--ink2)}
+.susp{color:var(--open);font-weight:600}
+.fl{position:sticky;z-index:2}
+.fr{position:sticky;right:0;z-index:2}
+td.fr{font-weight:700}
+th.fl,th.fr{z-index:4}
+.fl.edge{box-shadow:inset -1px 0 var(--line)}
+.fr{box-shadow:inset 1px 0 var(--line)}
+.grid.sx .fl.edge{box-shadow:inset -1px 0 var(--line),6px 0 8px -6px rgba(38,19,31,.25)}
+.grid.ex .fr{box-shadow:inset 1px 0 var(--line),-6px 0 8px -6px rgba(38,19,31,.25)}
+tr{cursor:pointer}
+tbody tr:hover td{background:var(--sunk)}
+tbody tr:hover td.ed{background:var(--edit)}
+tr.sel td{background:var(--sel)!important}
+tr.sel td:first-child{box-shadow:inset 3px 0 var(--accent)}
+tr.tot td{font-weight:700;border-top:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink);position:sticky;bottom:0;z-index:3}
+tr.tot td.fl,tr.tot td.fr{z-index:5}
+.fitnote{font-size:11px;color:var(--ink3);padding:5px 20px;border-top:1px solid var(--line2);background:var(--surface);display:flex;gap:16px;flex-wrap:wrap}
+.fitnote b{color:var(--ink2);font-weight:600}
+
+.drawer{border-left:1px solid var(--line);background:var(--sunk);overflow:auto;padding:16px 18px 22px}
+.drawer h5{margin:18px 0 7px;font:700 10.5px var(--f-head);letter-spacing:1.3px;text-transform:uppercase;color:var(--ink2)}
+.drawer h5:first-child{margin-top:0}
+.drawer #ck h5:first-child{margin-top:18px}
+.kv{display:grid;grid-template-columns:100px 1fr;row-gap:5px;font-size:12px}
+.kv span:nth-child(odd){color:var(--ink2)}
+.kv .m{font-family:var(--f-num)}
+.src{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);padding:8px 10px;font:400 12px/1.5 var(--f-num);white-space:pre-wrap;word-break:break-word}
+.box{background:var(--surface);border:1px solid var(--line);padding:9px 11px;font-size:12px;border-radius:2px}
+.prop{border:1.5px dashed var(--accent);padding:10px 11px;background:var(--surface);font-size:12px}
+.acts{display:flex;gap:6px;margin-top:9px}
+.chk{list-style:none;margin:0;padding:0;font-size:12px}
+.chk li{padding:2px 0;display:grid;grid-template-columns:18px 1fr}
+.chk .t{font:700 12px var(--f-num)}
+
+.pagebody{overflow:auto;padding:6px 20px 40px}
+.sec{max-width:1000px;padding:18px 0 20px;border-bottom:1px solid var(--line2);display:grid;grid-template-columns:240px 1fr;gap:28px}
+.sec h2{margin:0;font:500 14.5px var(--f-head)}
+.sec .lead{color:var(--ink2);font-size:12px;margin-top:5px}
+.form{display:grid;grid-template-columns:repeat(2,minmax(200px,1fr));gap:12px 18px;align-content:start}
+.f label{display:block;font-size:11.5px;color:var(--ink2);margin-bottom:4px}
+.f input,.f select{width:100%;border:1px solid var(--line);border-radius:4px;padding:7px 9px;background:var(--surface)}
+.f .hint{font-size:11px;color:var(--ink3);margin-top:4px}
+.full{grid-column:1/-1}
+.full[hidden]{display:none}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg button{border:0;background:var(--surface);padding:6px 14px;cursor:pointer;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{box-shadow:inset 0 -2px var(--accent);font-weight:600}
+.seg button[disabled]{color:var(--ink3);cursor:not-allowed}
+.uses{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px}
+.uses label{display:flex;gap:8px;align-items:flex-start}
+.never{grid-column:1/-1;color:var(--ink2);font-size:11.5px;border-left:3px solid var(--line);padding-left:10px}
+table.plain{border-collapse:collapse;width:100%;font-size:12px;table-layout:auto}
+table.plain th{position:static;border-bottom:1.5px solid var(--ink);border-top:1.5px solid var(--ink);padding:6px 8px;color:var(--ink)}
+table.plain td{border-bottom:1px solid var(--line2);height:auto;padding:6px 8px;white-space:normal}
+table.plain select{border:1px solid var(--line);border-radius:3px;padding:3px 6px;background:var(--surface)}
+.pv{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pv div{font:400 12px/1.6 var(--f-num);white-space:pre-wrap;word-break:break-word;border:1px solid var(--line);padding:10px 12px;background:var(--sunk)}
+.pv div.out{border-left:3px solid var(--accent);background:var(--surface)}
+.pv h4{margin:0 0 6px;font:700 10.5px var(--f-head);letter-spacing:1.2px;text-transform:uppercase;color:var(--ink2)}
+.mask{background:var(--line2);padding:0 3px;border-radius:2px}
+.gate{border:1px solid var(--line);border-left:3px solid var(--diff);padding:10px 12px;background:var(--surface);font-size:12px}
+.locked{opacity:.45;pointer-events:none}
+.placeholder{padding:60px 20px;color:var(--ink2)}
+
+.status{display:flex;gap:22px;align-items:center;padding:0 16px;background:var(--surface);border-top:1px solid var(--line);font-size:11px;color:var(--ink2);white-space:nowrap;overflow:hidden}
+.status b{color:var(--ink);font-weight:600}
+
+@media (max-width:900px){.body{grid-template-columns:1fr}.rail{display:none}.sign,.search{display:none}.sec{grid-template-columns:1fr}.form,.uses,.pv{grid-template-columns:1fr}.work{grid-template-columns:minmax(0,1fr)}.drawer{display:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* ---------- app additions ---------- */
+.main{grid-template-rows:auto auto auto minmax(0,1fr)}
+.main.page{grid-template-rows:auto auto minmax(0,1fr)}
+.top .q{border:0;background:none;color:var(--ink2);cursor:pointer;font-size:11.5px}
+.ri .n.hot{color:var(--open);font-weight:700}
+td.sel,th.sel{text-align:center;padding:0}
+td.sel input,th.sel input{margin:0;cursor:pointer;accent-color:var(--ink)}
+.tk.x{color:var(--open)} .tk.e{color:var(--diff)} .tk.n{color:var(--ink3)}
+tr.chk td{background:var(--sel)}
+.empty{padding:48px 20px;color:var(--ink2);max-width:640px}
+.empty h3{font:500 15px var(--f-head);margin:0 0 6px;color:var(--ink)}
+.drop{border:1.5px dashed var(--line);border-radius:4px;padding:26px;text-align:center;color:var(--ink2);background:var(--sunk)}
+.drop.over{border-color:var(--accent);background:var(--surface)}
+.drop b{color:var(--ink)}
+.row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.f textarea{width:100%;border:1px solid var(--line);border-radius:4px;padding:7px 9px;background:var(--surface);font:400 12px/1.5 var(--f-num);min-height:110px;color:var(--ink)}
+.f.inline{display:flex;gap:8px;align-items:center}
+.f.inline label{margin:0}
+.legs{width:100%;border-collapse:collapse;font-size:12px;table-layout:auto}
+.legs td{height:auto;padding:4px 6px;border-bottom:1px solid var(--line2);white-space:normal;background:none}
+.legs td.num{font:400 12.5px var(--f-num);white-space:nowrap;width:1%}
+.legs tr.t td{border-top:1.5px solid var(--ink);font-weight:700;border-bottom:0}
+.msg{font-size:12px;padding:8px 11px;border:1px solid var(--line);border-left:3px solid var(--ok);background:var(--surface);margin:10px 0}
+.msg.err{border-left-color:var(--open)} .msg.warn{border-left-color:var(--diff)}
+.chip{display:inline-block;font:700 10.5px var(--f-num);padding:1px 6px;border-radius:3px;border:1px solid var(--line);color:var(--ink2);letter-spacing:.3px}
+.chip.ok{color:var(--ok);border-color:currentColor}.chip.open{color:var(--open);border-color:currentColor}.chip.diff{color:var(--diff);border-color:currentColor}
+.scrim{position:fixed;inset:0;background:rgba(23,18,26,.38);display:grid;place-items:center;z-index:50}
+.dlg{background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--accent);width:min(640px,92vw);max-height:84vh;display:grid;grid-template-rows:auto 1fr auto;box-shadow:0 18px 50px rgba(23,18,26,.28)}
+.dlg h3{margin:0;padding:14px 18px 10px;font:500 15.5px var(--f-head)}
+.dlg .in{padding:0 18px 12px;overflow:auto;font-size:12.5px}
+.dlg .ft{display:flex;gap:8px;justify-content:flex-end;padding:10px 18px 14px;border-top:1px solid var(--line2)}
+.toast{position:fixed;right:18px;bottom:40px;z-index:60;background:var(--ink);color:var(--surface);padding:9px 14px;border-radius:4px;font-size:12px;max-width:440px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.toast.err{background:var(--open);color:#fff}
+.pal{position:fixed;top:64px;left:50%;transform:translateX(-50%);width:min(560px,92vw);background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--accent);z-index:70;box-shadow:0 18px 50px rgba(23,18,26,.28)}
+.pal input{width:100%;border:0;border-bottom:1px solid var(--line);padding:12px 14px;outline:0;background:var(--surface);font-size:14px}
+.pal div{max-height:50vh;overflow:auto}
+.pal a{display:grid;grid-template-columns:40px 1fr auto;padding:7px 14px;cursor:pointer;color:var(--ink);text-decoration:none}
+.pal a:hover,.pal a.on{background:var(--sel)}
+.pal a span{font:700 12px var(--f-num);color:var(--ink3)}
+.cmp{display:grid;grid-template-columns:62px minmax(0,1fr) minmax(0,1fr);font-size:12px;border:1px solid var(--line);background:var(--surface)}
+.cmp>*{padding:4px 6px;border-bottom:1px solid var(--line2);overflow-wrap:anywhere;min-width:0}
+.cmp .m{font-size:11.5px}
+.cmp .h{font:700 10.5px var(--f-head);letter-spacing:1px;text-transform:uppercase;color:var(--ink2);background:var(--sunk)}
+.cmp .m{font-family:var(--f-num)}
+.cmp .bad{color:var(--open);font-weight:700}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;max-width:1100px}
+.card{border:1px solid var(--line);border-left:3px solid var(--line);background:var(--surface);padding:12px 14px;cursor:pointer}
+.card:hover{border-left-color:var(--ink3)}
+.card.on{border-left-color:var(--accent)}
+.card h4{margin:0 0 3px;font:500 14px var(--f-head)}
+.card p{margin:0;color:var(--ink2);font-size:11.5px;font-family:var(--f-num)}
+.rep{max-width:1280px}
+.rep h3{font:500 14.5px var(--f-head);margin:20px 0 8px}
+.rep table.plain td.num{font:400 12.5px var(--f-num);text-align:right;white-space:nowrap}
+.rep table.plain tr.t td{font-weight:700;border-top:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink)}
+.rep .metaline{display:flex;gap:18px;flex-wrap:wrap;font-size:11.5px;color:var(--ink2);margin:6px 0 4px}
+.rep .metaline b{color:var(--ink);font-weight:600}
+.rep .scroll{overflow:auto;max-width:100%;border:1px solid var(--line2)}
+.rep table.plain td{white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}
+.ctl{list-style:none;padding:0;margin:0;font-size:12px;display:grid;gap:5px}
+.ctl li{display:grid;grid-template-columns:44px 1fr;gap:6px}
+.ctl b{font:700 11.5px var(--f-num);color:var(--ink2)}
+.sw .warnc{font-size:10.5px;color:var(--open);margin-left:4px}
+.kbd{font:400 11px var(--f-num);border:1px solid var(--line);border-radius:3px;padding:0 4px;color:var(--ink2)}
+.drawer .acts input,.drawer input.w{flex:1;min-width:0;border:1px solid var(--line);border-radius:4px;padding:5px 8px;background:var(--surface)}
+.drawer select{border:1px solid var(--line);border-radius:4px;padding:5px 6px;background:var(--surface)}
+.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:6px 0 2px}
+.split div{border:1px solid var(--line);background:var(--surface);padding:7px 10px}
+.split span{display:block;font-size:10.5px;color:var(--ink2);letter-spacing:.6px;text-transform:uppercase;font-family:var(--f-head)}
+.split b{font:700 14px var(--f-num)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <span class="mark">VoucherFlow</span>
+    <button class="ws" id="wsBtn" title="Change client (C1)">No client open</button>
+    <label class="search" title="Go to any screen (Ctrl+K)"><span>⌕</span><input id="qk" placeholder="Go to screen…" readonly><span class="kbd">Ctrl K</span></label>
+    <span class="grow"></span>
+    <span class="pill" id="pTally"><i class="off"></i>Tally · not checked</span>
+    <span class="pill" id="pAI"><i class="off"></i>AI · off</span>
+    <span class="pill" id="pChain"><i></i>Audit chain</span>
+    <span class="sw" id="sw" title="Accent colour for lines">
+      <button data-a="orange" style="background:#E95420" aria-label="Orange accent"></button>
+      <button data-a="aubergine" style="background:#77216F" aria-label="Aubergine accent"></button>
+      <button data-a="slate" style="background:#2F6F8F" aria-label="Slate accent"></button>
+      <input type="color" id="custom" value="#E95420" aria-label="Custom accent"><span class="warnc" id="cwarn"></span>
+    </span>
+    <button class="tb" id="theme">Dark</button>
+    <button class="tb" id="dens">Compact</button>
+    <button class="tb" id="quit" title="Close VoucherFlow">Quit</button>
+  </header>
+  <div class="body">
+    <nav class="rail" id="rail"></nav>
+    <main class="main" id="view"></main>
+  </div>
+  <footer class="status" id="status"></footer>
+</div>
+<script>
+"use strict";
+/* ---------- session, api, formatting ---------- */
+const TOKEN=(()=>{const m=location.hash.match(/t=([0-9a-f]+)/);if(m){sessionStorage.vf=m[1];history.replaceState(null,"",location.pathname);}return sessionStorage.vf||"";})();
+async function api(path,body,raw){
+  const o={method:body===undefined?"GET":"POST",headers:{"X-VF-Token":TOKEN}};
+  if(body!==undefined){o.body=raw?body:JSON.stringify(body);if(!raw)o.headers["Content-Type"]="application/json";}
+  const r=await fetch(path,o);const j=await r.json().catch(()=>({error:"No readable answer from VoucherFlow"}));
+  if(!r.ok)throw new Error(j.error||("HTTP "+r.status));return j;
+}
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function inr(p){if(p===null||p===undefined||p==="")return "";p=Number(p);const neg=p<0;p=Math.abs(p);let s=String(Math.floor(p/100));const ps=String(p%100).padStart(2,"0");
+  if(s.length>3){s=s.slice(0,-3).replace(/\B(?=(\d{2})+(?!\d))/g,",")+","+s.slice(-3);}return (neg?"-":"")+s+"."+ps;}
+const dmy=iso=>iso&&iso.length>=10?iso.slice(8,10)+"-"+iso.slice(5,7)+"-"+iso.slice(0,4):(iso||"");
+const $=s=>document.querySelector(s);
+let S={},CUR="C1",CTX={};
+function toast(t,err){const d=document.createElement("div");d.className="toast"+(err?" err":"");d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),err?7000:3800);}
+function dlg(title,html,buttons){return new Promise(res=>{const w=document.createElement("div");w.className="scrim";
+  w.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3><div class="in">${html}</div><div class="ft"></div></div>`;
+  const ft=w.querySelector(".ft");(buttons||[["Close",null,1]]).forEach(([l,v,pri])=>{const b=document.createElement("button");b.className="btn"+(pri?" pri":"");b.textContent=l;b.onclick=()=>{const form={};w.querySelectorAll("[data-f]").forEach(x=>form[x.dataset.f]=x.value);w.remove();res(v===null?null:{v,form});};ft.appendChild(b);});
+  w.addEventListener("keydown",e=>{if(e.key==="Escape"){w.remove();res(null);}});document.body.appendChild(w);(w.querySelector("input,textarea,select")||ft.lastChild).focus();});}
+async function run(fn,okMsg){try{const r=await fn();if(okMsg)toast(typeof okMsg==="function"?okMsg(r):okMsg);return r;}catch(e){toast(e.message,1);return null;}}
+
+/* ---------- navigation ---------- */
+const MENU=[
+ ["Client data","C",[["C1","Clients"],["C2","Import inbox"],["C3","Ledger map"]]],
+ ["Posting","P",[["P1","Sales"],["P2","Purchases"],["P3","GSTR-2B reconciliation"],["P4","GSTR-1 & 3B working"]]],
+ ["Bank entries","B",[["B1","Bank statement"],["B2","Suspense groups"],["B3","Statement checks"]]],
+ ["Queries","Q",[["Q1","Query register"]]],
+ ["Learning rules","L",[["L1","Rules"],["L2","Proposals"],["L3","Rule library"]]],
+ ["Settings","S",[["S1","GST portal"],["S2","Tally connection"],["S3","Zoho connection"],["S4","AI corner"]]],
+ ["Reports","R",[["R1","GSTR-1 working"],["R2","GSTR-3B working"],["R3","2B reconciliation"],["R4","Bank by ledger"],["R5","Query register"],["R6","Import register"],["R7","Posting register"],["R8","Completeness"],["R9","Audit trail"]]],
+];
+const NAME={};MENU.forEach(m=>m[2].forEach(([r,n])=>NAME[r]=n));
+function rail(){
+  const c=S.counts||{};const hot={P3:1,B2:1,Q1:1,L2:1,R8:1};
+  $("#rail").innerHTML=MENU.map(([h,l,items])=>`<h6><span>${l}</span>${esc(h)}</h6>`+items.map(([r,n])=>{
+    let badge="";if(r==="S4")badge=`<span class="n ${S.meta&&S.meta.ai_mode!=="off"?"st-on":"st-off"}">${S.meta?({off:"Off",local:"Local",cloud:"On"}[S.meta.ai_mode]||"Off"):""}</span>`;
+    else if(c[r]!==undefined&&c[r]>0)badge=`<span class="n${hot[r]?" hot":""}">${c[r]}</span>`;
+    else badge=`<span class="n"></span>`;
+    return `<div class="ri${r===CUR?" on":""}" data-go="${r}" tabindex="0" role="link"><span class="ref">${r}</span><span>${esc(n)}</span>${badge}</div>`;}).join("")).join("");
+}
+$("#rail").addEventListener("click",e=>{const it=e.target.closest(".ri");if(it)go(it.dataset.go);});
+$("#rail").addEventListener("keydown",e=>{if(e.key==="Enter"){const it=e.target.closest(".ri");if(it)go(it.dataset.go);}});
+async function refresh(){S=await api("/api/state");rail();chrome();}
+function chrome(){
+  const m=S.meta;$("#wsBtn").innerHTML=m?`<b>${esc(m.client_name)}</b> · FY ${esc(m.fy)}`:"No client open";
+  const ai=m?m.ai_mode:"off";$("#pAI").innerHTML=ai==="off"?'<i class="off"></i>AI · off':ai==="local"?"<i></i>AI · local":"<i></i>AI · masked";
+  $("#pChain").innerHTML=S.chain?(S.chain.ok?`<i></i>Audit chain · ${S.chain.entries}`:'<i style="background:var(--open)"></i>Audit chain broken'):'<i class="off"></i>Audit chain';
+  const t=CTX.tally;$("#pTally").innerHTML=t===undefined?'<i class="off"></i>Tally · not checked':t?`<i></i>Tally · ${esc(t)}`:'<i style="background:var(--open)"></i>Tally · offline';
+  $("#status").innerHTML=`<span>User <b>${esc(S.user)}</b></span><span>Workspace <b>${esc(S.file||"none")}</b></span><span>Data folder <b>${esc(S.data_dir)}</b></span>${S.counts&&S.counts.unknown?`<span style="color:var(--open)">${S.counts.unknown} posting(s) with unknown result: resolve in R7</span>`:""}<span class="grow"></span><span>VoucherFlow ${esc(S.version)} · prototype</span>`;
+}
+async function go(ref){
+  if(!SCREENS[ref])return;
+  if(!S.meta&&!["C1","S1","S3"].includes(ref)){CUR="C1";}else CUR=ref;
+  rail();const v=$("#view");v.className="main";v.innerHTML="";
+  try{await SCREENS[CUR](v);}catch(e){v.className="main page";v.innerHTML=head(CUR,NAME[CUR],"")+`<div class="pagebody"><div class="msg err">${esc(e.message)}</div></div>`;}
+}
+function head(ref,title,sub,extra){
+  const m=S.meta||{};
+  return `<div class="head"><span class="stamp">${ref}</span><div class="title"><h1>${esc(title)}</h1><p>${sub||""}</p></div>
+  <div class="sign">${extra||""}Prepared by <b>${esc(S.user)}</b> · ${new Date().toLocaleDateString("en-GB")}<br>${m.client_name?`${esc(m.client_name)} · ${esc(m.client_gstin||"GSTIN not set")}`:"No client open"}</div></div>`;
+}
+const why=t=>`<span class="why">${esc(t)}</span>`;
+
+/* ---------- grid: auto-fit with frozen panes ---------- */
+let GID=0;
+function Grid(host,o){
+  const id="g"+(++GID);const g={rows:[],checked:new Set(),sel:null,o};
+  host.innerHTML=`<div class="gridwrap"><div class="grid" id="${id}" tabindex="0"><table><colgroup></colgroup><thead><tr></tr></thead><tbody></tbody></table></div><div class="fitnote"></div><style></style></div>`;
+  const el=host.querySelector(".grid"),tbl=el.querySelector("table"),st=host.querySelector("style"),note=host.querySelector(".fitnote");
+  const cols=(o.multi?[{k:"_c",h:'<input type="checkbox" aria-label="Select all shown">',min:32,ideal:32,frz:"L",cls:"sel",v:r=>`<input type="checkbox" ${g.checked.has(r[o.key])?"checked":""} aria-label="Select row">`}]:[]).concat(o.cols);
+  g.shown=cols;
+  g.layout=()=>{
+    const avail=el.clientWidth;if(!avail)return;
+    let use=cols.slice();const sum=a=>a.reduce((s,c)=>s+c.min,0);const dropped=[];
+    for(const c of cols.filter(c=>c.prio&&c.prio<9).sort((a,b)=>a.prio-b.prio)){if(sum(use)<=avail)break;if(!use.includes(c))continue;const grp=c.grp?cols.filter(x=>x.grp===c.grp):[c];use=use.filter(x=>!grp.includes(x));dropped.push(c.grp||c.h);}
+    const w=new Map(use.map(c=>[c,c.min]));let spare=avail-sum(use);
+    for(const c of use){if(spare<=0)break;const a=Math.min((c.ideal||c.min)-c.min,spare);w.set(c,c.min+a);spare-=a;}
+    const fx=use.filter(c=>c.flex),fs=fx.reduce((s,c)=>s+c.flex,0);if(spare>0&&fs)fx.forEach(c=>w.set(c,w.get(c)+Math.floor(spare*c.flex/fs)));
+    g.shown=use;g.w=w;
+    tbl.querySelector("colgroup").innerHTML=use.map(c=>`<col style="width:${w.get(c)}px">`).join("");
+    tbl.style.width=[...w.values()].reduce((a,b)=>a+b,0)+"px";
+    tbl.querySelector("thead tr").innerHTML=use.map(c=>`<th class="${c.num?"num ":""}${c.cls||""}" title="${esc(c.tip||"")}">${c.h}</th>`).join("");
+    let css="",left=0;const lastL=use.map(c=>c.frz).lastIndexOf("L");
+    use.forEach((c,j)=>{if(c.frz==="L"){css+=`#${id} tr>:nth-child(${j+1}){position:sticky;left:${left}px;z-index:2}#${id} thead tr>:nth-child(${j+1}){z-index:4}#${id} tr.tot>:nth-child(${j+1}){z-index:5}`;if(j===lastL)css+=`#${id} tr>:nth-child(${j+1}){box-shadow:inset -1px 0 var(--line)}#${id}.sx tr>:nth-child(${j+1}){box-shadow:inset -1px 0 var(--line),6px 0 8px -6px rgba(38,19,31,.25)}`;left+=w.get(c);}
+      if(c.frz==="R"){css+=`#${id} tr>:nth-child(${j+1}){position:sticky;right:0;z-index:2;box-shadow:inset 1px 0 var(--line)}#${id} thead tr>:nth-child(${j+1}){z-index:4}#${id} tr.tot>:nth-child(${j+1}){z-index:5}#${id}.ex tr>:nth-child(${j+1}){box-shadow:inset 1px 0 var(--line),-6px 0 8px -6px rgba(38,19,31,.25)}`;}});
+    st.textContent=css;
+    const over=sum(use)>avail;const fz=use.filter(c=>c.frz==="L"&&c.k!=="_c").map(c=>c.h||"row").join(", "),fr=use.filter(c=>c.frz==="R").map(c=>c.h).join(", ");
+    note.innerHTML=`<span>Columns fitted to <b>${avail}px</b></span>`+(dropped.length?`<span>Moved to the evidence panel: <b>${dropped.map(esc).join(", ")}</b></span>`:"<span>All columns shown</span>")+`<span>Frozen: <b>${esc(fz)}</b> left${fr?` · <b>${esc(fr)}</b> right`:""}</span>`+(over?"<span>Scroll sideways for the rest; frozen columns stay</span>":"")+(o.note?`<span>${o.note}</span>`:"");
+    g.paint();
+  };
+  g.paint=()=>{
+    const use=g.shown;const sums={};
+    const body=g.rows.map((r,i)=>{use.forEach(c=>{if(c.money)sums[c.k]=(sums[c.k]||0)+(Number(c.money(r))||0);});
+      return `<tr data-i="${i}" class="${r[o.key]===g.sel?"sel":""}${g.checked.has(r[o.key])?" chk":""}">${use.map(c=>`<td class="${c.num?"num ":""}${c.cls||""}${c.tdc?" "+c.tdc(r):""}"${c.title?` title="${esc(c.title(r))}"`:""}>${c.v?c.v(r,i):esc(r[c.k])}</td>`).join("")}</tr>`;}).join("");
+    const tot=o.totals===false?"":`<tr class="tot">${use.map((c,j)=>{if(c.money)return `<td class="num">${inr(c.balance?(g.rows.length?c.money(g.rows[g.rows.length-1]):0):sums[c.k]||0)}</td>`;
+      if(j===use.findIndex(x=>!x.money&&x.k!=="_c"&&x.frz!=="L")||(c.frz==="L"&&c.k!=="_c"&&j===use.map(x=>x.frz).lastIndexOf("L")))return j===use.map(x=>x.frz).lastIndexOf("L")?`<td>Shown ${g.rows.length}</td>`:`<td data-lab>${g.checked.size?`Selected ${g.checked.size}`:""}</td>`;return "<td></td>";}).join("")}</tr>`;
+    tbl.querySelector("tbody").innerHTML=body+(g.rows.length?tot:"");
+    const hc=tbl.querySelector("thead input");if(hc){hc.checked=g.rows.length>0&&g.rows.every(r=>g.checked.has(r[o.key]));hc.onclick=e=>{g.rows.forEach(r=>e.target.checked?g.checked.add(r[o.key]):g.checked.delete(r[o.key]));g.paint();o.onCheck&&o.onCheck();};}
+    edges();
+  };
+  const edges=()=>{el.classList.toggle("sx",el.scrollLeft>0);el.classList.toggle("ex",el.scrollLeft+el.clientWidth<el.scrollWidth-1);};
+  el.addEventListener("scroll",edges);
+  g.select=(key)=>{g.sel=key;el.querySelectorAll("tbody tr").forEach(t=>t.classList.toggle("sel",!!(g.rows[+t.dataset.i]&&g.rows[+t.dataset.i][o.key]===key)));const r=g.rows.find(x=>x[o.key]===key);if(r&&o.onSelect)o.onSelect(r);};
+  el.addEventListener("click",e=>{const tr=e.target.closest("tr[data-i]");if(!tr)return;const r=g.rows[+tr.dataset.i];
+    if(e.target.matches('input[type=checkbox]')){e.target.checked?g.checked.add(r[o.key]):g.checked.delete(r[o.key]);tr.classList.toggle("chk",e.target.checked);o.onCheck&&o.onCheck();g.foot();return;}
+    g.select(r[o.key]);});
+  el.addEventListener("keydown",e=>{const i=g.rows.findIndex(r=>r[o.key]===g.sel);
+    if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();const n=Math.max(0,Math.min(g.rows.length-1,i+(e.key==="ArrowDown"?1:-1)));if(g.rows[n]){g.select(g.rows[n][o.key]);const tr=el.querySelector(`tr[data-i="${n}"]`);tr&&tr.scrollIntoView({block:"nearest"});}}
+    if(e.key===" "&&o.multi&&i>=0){e.preventDefault();const k=g.rows[i][o.key];g.checked.has(k)?g.checked.delete(k):g.checked.add(k);const tr=el.querySelector(`tr[data-i="${i}"]`);if(tr){tr.classList.toggle("chk",g.checked.has(k));const cb=tr.querySelector("td.sel input");if(cb)cb.checked=g.checked.has(k);}g.foot();o.onCheck&&o.onCheck();}});
+  g.foot=()=>{const hc=tbl.querySelector("thead input");if(hc)hc.checked=g.rows.length>0&&g.rows.every(r=>g.checked.has(r[o.key]));const lab=tbl.querySelector("tr.tot td[data-lab]");if(lab)lab.textContent=g.checked.size?`Selected ${g.checked.size}`:"";};
+  g.set=(rows)=>{g.rows=rows;const keys=new Set(rows.map(r=>r[o.key]));[...g.checked].forEach(k=>{if(!keys.has(k))g.checked.delete(k);});g.layout();if(g.sel!==null&&keys.has(g.sel))g.select(g.sel);else if(rows.length)g.select(rows[0][o.key]);else o.onSelect&&o.onSelect(null);};
+  g.hidden=k=>!g.shown.some(c=>c.k===k);
+  new ResizeObserver(()=>g.layout()).observe(el);
+  return g;
+}
+function workLayout(v,ref,title,sub,cmd,tabs){
+  v.innerHTML=head(ref,title,sub)+`<div class="cmd">${cmd}</div><div class="strip" role="tablist">${tabs||""}</div><div class="work" id="work"><div class="gridwrap" id="gh"></div><aside class="drawer" id="drawer" aria-label="Evidence"></aside></div>`;
+  // Narrow window: the grid keeps its essential columns and the evidence panel folds away until asked for.
+  const w=v.querySelector("#work"),auto=()=>{if(CTX.drawer===undefined){const fold=w.clientWidth<1100;w.classList.toggle("nodrawer",fold);const b=v.querySelector("#drw");if(b)b.textContent=fold?"Show evidence ⟨":"Hide evidence ⟩";}};
+  new ResizeObserver(auto).observe(w);setTimeout(auto);
+}
+function tabsHtml(list,cur){return list.map(([k,l,n,flag])=>`<button role="tab" data-tab="${k}" aria-selected="${k===cur}"${flag?' class="flag"':""}>${esc(l)}<b>${n}</b></button>`).join("");}
+function wireTabs(v,cb){v.querySelector(".strip").addEventListener("click",e=>{const b=e.target.closest("button[data-tab]");if(b)cb(b.dataset.tab);});}
+const TK={posted:["✓","ok","Posted to Tally"],confirmed_posted:["✓","ok","Confirmed in Tally after an unknown result"],exported:["⇢","e","Exported to a file; not confirmed in Tally"],rejected:["✕","x","Tally rejected it"],blocked:["✕","x","Stopped by the checker"],unknown:["?","q","No clear answer from Tally"],confirmed_not_posted:["·","n","Confirmed not in Tally"],imported:["·","n","Not posted yet"]};
+const tkCol={k:"tk",h:"✓",min:28,ideal:28,frz:"L",cls:"tk",tdc:r=>(TK[r.status]||TK.imported)[1],title:r=>(TK[r.status]||TK.imported)[2],v:r=>(TK[r.status]||TK.imported)[0]};
+const DONE=s=>["posted","exported","confirmed_posted"].includes(s);
+
+/* ---------- posting (shared by P1, P2, B1) ---------- */
+async function postFlow(table,ids,target,rows,after){
+  if(!ids.length){toast("Select rows first",1);return;}
+  const tot=rows.filter(r=>ids.includes(r.id)).reduce((s,r)=>s+(table==="doc"?Number(r.total):Number(r.debit)+Number(r.credit)),0);
+  const m=S.meta;const where=target==="tally"?`TallyPrime company <b>${esc(m.tally_company||m.client_name)}</b> at <b>${esc(m.tally_host)}:${esc(m.tally_port)}</b>`:target==="xml"?"a Tally import XML file in the outbox":"a Zoho Books journal file in the outbox";
+  const ok=await dlg(target==="tally"?"Post to Tally":"Export",`<p>${ids.length} voucher(s), value <b style="font-family:var(--f-num)">${inr(tot)}</b>, to ${where}.</p><p>Each voucher is checked first (debits equal credits, GST heads, date inside FY ${esc(m.fy)}, ledgers). A voucher already posted is not sent again. Every attempt is written to the posting register (R7) with Tally's answer.</p>`,[["Cancel",null],[target==="tally"?"Post":"Export","go",1]]);
+  if(!ok)return;
+  const r=await run(()=>api("/api/post",{table,ids,target}));if(!r)return;
+  const sm=r.summary||{};
+  const lines=r.results.map(x=>`<tr><td>#${x.id}</td><td><span class="chip ${x.status==="posted"?"ok":x.status==="exported"||x.status==="duplicate"?"diff":"open"}">${esc(x.status)}</span></td><td>${esc(x.message)}</td></tr>`).join("");
+  await dlg("Result",`<div class="split">${Object.entries(sm).map(([k,n])=>`<div><span>${esc(k)}</span><b>${n}</b></div>`).join("")}</div>${sm.exported?`<p>Files are in <span style="font-family:var(--f-num)">${esc(r.outbox)}</span>. Import them in TallyPrime (Import > Transactions), then the posting register keeps the file hash.</p>`:""}<table class="plain"><thead><tr><th>Record</th><th>Status</th><th>Detail</th></tr></thead><tbody>${lines}</tbody></table>`,[["Open outbox","ob"],["Close","c",1]]).then(x=>{if(x&&x.v==="ob")api("/api/open_outbox",{}).then(o=>toast("Outbox: "+o.path));});
+  await refresh();after&&after();
+}
+async function checkPanel(table,id){
+  const c=await api("/api/check",{table,id}).catch(e=>({errors:[e.message],warnings:[]}));
+  let legs="";if(c.legs){let dr=0,cr=0;legs=`<table class="legs">${c.legs.map(l=>{if(l.dr>0)dr+=l.dr;else cr-=l.dr;return `<tr><td>${esc(l.ledger)}</td><td class="num">${l.dr>0?inr(l.dr):""}</td><td class="num">${l.dr<0?inr(-l.dr):""}</td></tr>`;}).join("")}<tr class="t"><td>Total</td><td class="num">${inr(dr)}</td><td class="num">${inr(cr)}</td></tr></table>`;}
+  const chk=(c.errors||[]).map(e=>`<li><span class="t" style="color:var(--open)">✕</span>${esc(e)}</li>`).join("")+(c.warnings||[]).map(e=>`<li><span class="t" style="color:var(--diff)">!</span>${esc(e)}</li>`).join("")+(c.legs&&!(c.errors||[]).length?`<li><span class="t" style="color:var(--ok)">✓</span>Debits equal credits; GST heads, FY and ledgers pass</li>`:"");
+  return `<h5>Voucher that will be posted</h5>${legs||'<div class="box">No voucher: fix the checks below.</div>'}<h5>Checks</h5><ul class="chk">${chk}</ul>${c.idem?`<h5>Idempotency key</h5><div class="src">${esc(c.idem.slice(0,32))}…</div>`:""}`;
+}
+function ledgerList(){return `<datalist id="ledl">${(CTX.ledgers||[]).map(n=>`<option value="${esc(n)}">`).join("")}</datalist>`;}
+async function loadLedgers(){const r=await api("/api/ledgers").catch(()=>null);if(!r)return;const s=new Set();((r.tally&&r.tally.names)||[]).forEach(n=>s.add(n));(r.used||[]).forEach(u=>u.name&&s.add(u.name));CTX.ledgers=[...s].sort();}
+
+/* ---------- screens ---------- */
+const SCREENS={};
+
+SCREENS.C1=async v=>{
+  v.className="main page";
+  const cards=(S.clients||[]).map(c=>`<div class="card${c.file===S.file?" on":""}" data-file="${esc(c.file)}" tabindex="0"><h4>${esc(c.name||c.file)}</h4><p>${esc(c.gstin||"GSTIN not set")} · FY ${esc(c.fy)}</p><p>${esc(c.file)} · ${esc(c.modified)}</p></div>`).join("");
+  v.innerHTML=head("C1","Clients","One workspace file (.vfw) per client and year, kept on this PC")+`<div class="pagebody">
+  <section class="sec"><div><h2>Open a client</h2><div class="lead">Click a workspace to open it. Every open is recorded in the audit trail.</div></div><div>${cards?`<div class="cards" id="cards">${cards}</div>`:`<div class="empty"><h3>No client workspaces yet</h3>Create one on the right, or load the demo workspace to see every screen with sample data.</div>`}</div></section>
+  <section class="sec"><div><h2>New client</h2><div class="lead">The GSTIN's first two digits set the home state, which decides IGST versus CGST and SGST checks.</div></div>
+   <div class="form"><div class="f"><label>Client name</label><input id="nName" placeholder="Legal name"></div><div class="f"><label>GSTIN</label><input id="nG" placeholder="15 characters" maxlength="15" style="text-transform:uppercase"></div>
+   <div class="f"><label>Financial year</label><select id="nFy"><option>2026-27</option><option>2025-26</option><option>2027-28</option></select></div><div class="f" style="align-self:end"><button class="btn pri" id="nGo">Create workspace</button></div></div></section>
+  <section class="sec"><div><h2>Demo workspace</h2><div class="lead">Fictional textile mill, April 2026: sales and purchase registers, a GSTR-2B JSON and a bank statement, imported through the same path as real files.</div></div><div><button class="btn" id="demo">Load demo workspace</button></div></section>
+  </div>`;
+  v.querySelectorAll(".card").forEach(c=>{const open=async()=>{if(await run(()=>api("/api/client/open",{file:c.dataset.file}),"Workspace opened")){await refresh();await loadLedgers();go("P1");}};c.onclick=open;c.onkeydown=e=>{if(e.key==="Enter")open();};});
+  $("#nGo").onclick=async()=>{if(await run(()=>api("/api/client/create",{name:$("#nName").value,gstin:$("#nG").value,fy:$("#nFy").value}),"Workspace created")){await refresh();go("C2");}};
+  $("#demo").onclick=async()=>{if(await run(()=>api("/api/demo",{}),"Demo workspace loaded")){await refresh();await loadLedgers();go("P1");}};
+};
+
+SCREENS.C2=async v=>{
+  v.className="main page";
+  const b=await api("/api/batches");
+  v.innerHTML=head("C2","Import inbox","Bank statements (CSV, XLS, XLSX), sales and purchase registers, GSTR-2B and GSTR-1 JSON")+`<div class="pagebody">
+  <section class="sec"><div><h2>Bring in files</h2><div class="lead">The file's SHA-256 is stored with each batch, so R6 can show later exactly what was imported. The same file twice is refused unless you say otherwise.</div></div>
+  <div><div class="form"><div class="f"><label>What is it?</label><select id="kind"><option value="auto">Detect (JSON and bank statements)</option><option value="sales">Sales register</option><option value="purchase">Purchase register</option><option value="bank">Bank statement</option></select></div>
+   <div class="f"><label>Bank ledger name in Tally (for statements)</label><input id="acct" placeholder="e.g. HDFC Bank CA 4471" list="ledl"></div></div>
+   <div class="drop" id="drop" style="margin-top:14px"><b>Drop files here</b> or <button class="btn" id="pick">Choose files</button><input type="file" id="file" multiple hidden accept=".csv,.xls,.xlsx,.ods,.json,.txt"><div class="hint" style="margin-top:6px">PDF statements and invoices: the OCR route is in the build plan (PDFium + Tesseract); this prototype reads tables and JSON.</div></div>
+   <div id="impres"></div></div></section>
+  <section class="sec" style="grid-template-columns:1fr;max-width:none"><div><h2>Batches in this workspace</h2></div><div class="scroll" style="overflow:auto"><table class="plain"><thead><tr><th>#</th><th>Imported</th><th>By</th><th>Kind</th><th>File</th><th class="num">Rows</th><th class="num">Skipped</th><th>Checks and notes</th></tr></thead><tbody>${b.map(x=>`<tr><td>${x.id}</td><td style="font-family:var(--f-num)">${esc(x.ts)}</td><td>${esc(x.actor)}</td><td>${esc(x.kind)}${x.account?" · "+esc(x.account):""}</td><td title="sha256 ${esc(x.sha256)}">${esc(x.file_name)}</td><td class="num">${x.rows_read}</td><td class="num">${x.rows_skipped}</td><td>${esc(x.notes)}</td></tr>`).join("")||'<tr><td colspan="8">Nothing imported yet.</td></tr>'}</tbody></table></div></section></div>${ledgerList()}`;
+  const send=async(f,force)=>{const q=new URLSearchParams({name:f.name,kind:$("#kind").value,account:$("#acct").value,force:force?"1":"0"});
+    const buf=await f.arrayBuffer();try{const r=await api("/api/import?"+q,buf,true);
+      if(r.duplicate){const ok=await dlg("Same file again",`<p>${esc(r.message)}</p>`,[["Skip",null],["Import anyway","y"]]);if(ok)return send(f,true);return;}
+      $("#impres").insertAdjacentHTML("beforeend",`<div class="msg">${esc(f.name)}: batch #${r.batch}, ${esc(r.kind)}, ${r.rows} record(s).${(r.notes||[]).map(n=>" "+esc(n)+".").join("")}${r.skipped&&r.skipped.length?`<br><span style="color:var(--diff)">${r.skipped.length} row(s) skipped: ${esc(r.skipped.slice(0,5).join("; "))}${r.skipped.length>5?"…":""}</span>`:""}</div>`);}
+    catch(e){$("#impres").insertAdjacentHTML("beforeend",`<div class="msg err">${esc(f.name)}: ${esc(e.message)}</div>`);}};
+  const many=async fl=>{for(const f of fl)await send(f);await refresh();const keep=$("#impres").innerHTML;await SCREENS.C2(v);$("#impres").innerHTML=keep;};
+  $("#pick").onclick=()=>$("#file").click();$("#file").onchange=e=>many([...e.target.files]);
+  const d=$("#drop");d.ondragover=e=>{e.preventDefault();d.classList.add("over");};d.ondragleave=()=>d.classList.remove("over");d.ondrop=e=>{e.preventDefault();d.classList.remove("over");many([...e.dataTransfer.files]);};
+};
+
+SCREENS.C3=async v=>{
+  v.className="main page";
+  const r=await api("/api/ledgers");const m=S.meta;const tl=new Set(((r.tally&&r.tally.names)||[]).map(x=>x.toUpperCase()));const has=tl.size>0;
+  const keys=[["led_sales","Sales"],["led_purchase","Purchases"],["led_out_igst","Output IGST"],["led_out_cgst","Output CGST"],["led_out_sgst","Output SGST"],["led_in_igst","Input IGST"],["led_in_cgst","Input CGST"],["led_in_sgst","Input SGST"],["led_cess","Cess"],["led_roundoff","Round off"]];
+  const missing=(r.used||[]).filter(u=>has&&!tl.has(String(u.name).toUpperCase()));
+  v.innerHTML=head("C3","Ledger map","Default ledgers for vouchers, and which ledgers used here exist in the Tally company")+`<div class="pagebody">
+  <section class="sec"><div><h2>Default ledgers</h2><div class="lead">Used when a register row names no ledger. Names must match TallyPrime exactly.</div></div><div class="form">${keys.map(([k,l])=>`<div class="f"><label>${l}</label><input data-k="${k}" value="${esc(m[k])}" list="ledl"></div>`).join("")}<div class="f"><button class="btn pri" id="saveL">Save ledgers</button></div></div></section>
+  <section class="sec"><div><h2>Ledgers used in this workspace</h2><div class="lead">${has?`Compared with ${tl.size} ledgers fetched from Tally on ${esc(m.tally_ledgers_ts)}.`:"Fetch the ledger list in S2 to see which are missing in Tally. Until then the checker cannot test ledger names."}</div>${missing.length?`<div style="margin-top:12px"><label class="f"><span style="font-size:11.5px;color:var(--ink2)">Create missing as</span><select id="par"><option>Sundry Debtors</option><option>Sundry Creditors</option><option>Purchase Accounts</option><option>Sales Accounts</option><option>Indirect Expenses</option><option>Duties &amp; Taxes</option></select></label><button class="btn" id="mk" style="margin-top:8px">Create ${missing.length} in Tally</button></div>`:""}</div>
+   <div><table class="plain"><thead><tr><th>${missing.length?'<input type="checkbox" id="all" checked aria-label="all">':""}</th><th>Ledger</th><th class="num">Used</th><th>In Tally</th></tr></thead><tbody>${(r.used||[]).map(u=>{const inT=tl.has(String(u.name).toUpperCase());return `<tr><td>${has&&!inT?`<input type="checkbox" class="mk" value="${esc(u.name)}" checked>`:""}</td><td>${esc(u.name)}</td><td class="num">${u.n}</td><td>${has?(inT?'<span class="chip ok">yes</span>':'<span class="chip open">missing</span>'):'<span class="chip">not fetched</span>'}</td></tr>`;}).join("")}</tbody></table></div></section></div>${ledgerList()}`;
+  $("#saveL").onclick=async()=>{const b={};v.querySelectorAll("[data-k]").forEach(i=>b[i.dataset.k]=i.value);if(await run(()=>api("/api/settings",b),"Ledgers saved"))refresh();};
+  const mk=$("#mk");if(mk)mk.onclick=async()=>{const names=[...v.querySelectorAll(".mk:checked")].map(x=>x.value);const r2=await run(()=>api("/api/tally/create_ledgers",{names,parent:$("#par").value}));if(r2){toast(`Tally created ${r2.created}; errors ${r2.errors} ${r2.message||""}`,r2.errors>0);await api("/api/tally/ledgers",{}).catch(()=>0);await refresh();SCREENS.C3(v);}};
+  const all=$("#all");if(all)all.onchange=e=>v.querySelectorAll(".mk").forEach(x=>x.checked=e.target.checked);
+};
+
+function docScreen(kind,ref,title){
+  return async v=>{
+    let tab=CTX["tab"+ref]||"open";
+    const rows=await api("/api/docs?kind="+kind);
+    const cnt={all:rows.length,open:rows.filter(r=>!DONE(r.status)).length,stop:rows.filter(r=>["blocked","rejected","unknown"].includes(r.status)).length,done:rows.filter(r=>DONE(r.status)).length};
+    const filt=t=>rows.filter(r=>t==="all"||(t==="open"&&!DONE(r.status))||(t==="stop"&&["blocked","rejected","unknown"].includes(r.status))||(t==="done"&&DONE(r.status)));
+    const cmd=`<button class="btn pri" id="pT">Post to Tally</button><button class="btn" id="pX">Export Tally XML</button><button class="btn" id="pZ">Export for Zoho</button><span id="selwhy">${why("Select rows with the tick boxes")}</span><span class="vsep"></span><button class="btn" id="setL">Set ledger…</button><button class="btn" id="imp">Import ${kind==="sales"?"sales":"purchase"} file</button><button class="ghost" id="drw">Hide evidence ⟩</button>`;
+    workLayout(v,ref,title,kind==="sales"?"Sales register or GSTR-1 JSON → Sales vouchers: customer Dr; sales and output GST Cr":"Purchase register → Purchase vouchers: purchase and input GST Dr; supplier Cr. 2B-only invoices arrive here from P3.",cmd,
+      tabsHtml([["open","To post",cnt.open],["stop","Blocked or rejected",cnt.stop,cnt.stop>0],["done","Posted or exported",cnt.done],["all","All",cnt.all]],tab));
+    const g=Grid(v.querySelector("#gh"),{key:"id",multi:true,cols:[
+      {k:"src_row",h:"",min:38,ideal:38,frz:"L",cls:"rn"},tkCol,
+      {k:"doc_date",h:"Date",min:86,ideal:86,frz:"L",cls:"mono",v:r=>dmy(r.doc_date)},
+      {k:"doc_no",h:"Doc no",min:96,ideal:120,cls:"mono",title:r=>r.doc_no},
+      {k:"party",h:kind==="sales"?"Customer":"Supplier",min:150,ideal:240,flex:3,title:r=>r.party,v:r=>r.party?esc(r.party):'<span class="susp">Party missing</span>'},
+      {k:"gstin",h:"GSTIN",min:132,ideal:136,cls:"mono",prio:3},
+      {k:"doc_type",h:"Type",min:46,ideal:50,prio:5},
+      {k:"rate",h:"Rate",min:46,ideal:54,cls:"mono",prio:2},
+      {k:"ledger",h:"Ledger",min:120,ideal:170,flex:1,cls:"ed",prio:7,title:r=>r.ledger},
+      {k:"taxable",h:"Taxable",min:104,ideal:112,num:1,money:r=>r.taxable,v:r=>inr(r.taxable)},
+      {k:"igst",h:"IGST",min:90,ideal:96,num:1,prio:6,grp:"IGST, CGST, SGST",money:r=>r.igst,v:r=>inr(r.igst)},
+      {k:"cgst",h:"CGST",min:86,ideal:92,num:1,prio:6,grp:"IGST, CGST, SGST",money:r=>r.cgst,v:r=>inr(r.cgst)},
+      {k:"sgst",h:"SGST",min:86,ideal:92,num:1,prio:6,grp:"IGST, CGST, SGST",money:r=>r.sgst,v:r=>inr(r.sgst)},
+      {k:"tax",h:"Tax",min:96,ideal:104,num:1,money:r=>r.igst+r.cgst+r.sgst+r.cess,v:r=>inr(r.igst+r.cgst+r.sgst+r.cess)},
+      {k:"total",h:"Invoice value",min:116,ideal:122,num:1,frz:"R",money:r=>r.total,v:r=>inr(r.total)},
+    ],onCheck:()=>{const n=g.checked.size;$("#selwhy").innerHTML=n?why(n+" selected"):why("Select rows with the tick boxes");},
+    onSelect:async r=>{const d=$("#drawer");if(!r){d.innerHTML='<div class="empty">Nothing here.</div>';return;}
+      const extra=["gstin","doc_type","rate","ledger","igst","cgst","sgst"].filter(k=>g.hidden(k)).map(k=>`<span>${k.toUpperCase()}</span><span class="m">${["igst","cgst","sgst"].includes(k)?inr(r[k]):esc(r[k])}</span>`).join("");
+      d.innerHTML=`<h5>Source</h5><div class="src">${esc(r.file_name)} · row ${r.src_row} · batch #${r.batch_id}
+${esc(r.doc_no)} | ${dmy(r.doc_date)} | ${esc(r.party)} | ${inr(r.total)}</div>
+      <h5>Document</h5><div class="kv"><span>Status</span><span>${esc((TK[r.status]||TK.imported)[2])}</span><span>Taxable</span><span class="m">${inr(r.taxable)}</span><span>Tax</span><span class="m">${inr(r.igst+r.cgst+r.sgst+r.cess)}</span>${extra}${r.last_post?`<span>Last attempt</span><span>${esc(r.last_post)}</span>`:""}</div>
+      ${r.last_resp?`<h5>Tally's answer</h5><div class="box">${esc(r.last_resp.split(" | ")[0])}</div>`:""}
+      <div id="ck"><h5>Checks</h5><div class="box">Checking…</div></div>
+      ${DONE(r.status)?"":`<h5>Correct this record</h5><div class="acts"><input class="w" id="eP" value="${esc(r.party)}" list="ledl" aria-label="Party"><button class="btn" id="sP">Save party</button></div><div class="acts"><input class="w" id="eL" value="${esc(r.ledger)}" list="ledl" aria-label="Ledger"><button class="btn" id="sL">Save ledger</button></div>`}
+      <h5>Query to client</h5><div class="acts"><button class="btn" id="aq">Add to query register</button></div>${ledgerList()}`;
+      const sv=f=>async()=>{if(await run(()=>api("/api/doc/set",{ids:[r.id],field:f,value:$(f==="party"?"#eP":"#eL").value}),"Saved"))reload();};
+      if($("#sP")){$("#sP").onclick=sv("party");$("#sL").onclick=sv("ledger");}
+      $("#aq").onclick=()=>addQuery(ref,r.id,r.doc_date,r.total,`${r.party} ${r.doc_no} dated ${dmy(r.doc_date)} for ${inr(r.total)}: please `);
+      $("#ck").innerHTML=await checkPanel("doc",r.id);}});
+    const reload=async()=>{CTX["tab"+ref]=tab;await refresh();go(ref);};
+    g.set(filt(tab));
+    wireTabs(v,t=>{tab=t;CTX["tab"+ref]=t;v.querySelectorAll(".strip button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));g.set(filt(t));});
+    const sel=()=>[...g.checked];
+    $("#pT").onclick=()=>postFlow("doc",sel(),"tally",rows,reload);$("#pX").onclick=()=>postFlow("doc",sel(),"xml",rows,reload);$("#pZ").onclick=()=>postFlow("doc",sel(),"zoho",rows,reload);
+    $("#setL").onclick=async()=>{if(!g.checked.size)return toast("Select rows first",1);const x=await dlg("Set ledger",`<div class="f"><label>Ledger for ${g.checked.size} record(s)</label><input data-f="l" list="ledl" value="${esc(kind==="sales"?S.meta.led_sales:S.meta.led_purchase)}">${ledgerList()}</div>`,[["Cancel",null],["Apply","a",1]]);if(x&&await run(()=>api("/api/doc/set",{ids:sel(),field:"ledger",value:x.form.l}),r=>`${r.updated} updated`))reload();};
+    $("#imp").onclick=()=>go("C2");
+    $("#drw").onclick=e=>{const w=$("#work");w.classList.toggle("nodrawer");CTX.drawer=!w.classList.contains("nodrawer");e.target.textContent=w.classList.contains("nodrawer")?"Show evidence ⟨":"Hide evidence ⟩";};
+  };
+}
+SCREENS.P1=docScreen("sales","P1","Sales");
+SCREENS.P2=docScreen("purchase","P2","Purchases");
+
+const BK={MATCHED:["✓","ok","Matched"],VALUE_DIFF:["Δ","d","Value difference"],PROPOSED:["?","q","Proposed match"],AMBIGUOUS:["?","q","Ambiguous"],ONLY_2B:["Δ","d","Only in 2B"],ONLY_BOOKS:["Δ","d","Only in books"],NOT_CAPTURED:["?","q","No invoice number in books"]};
+SCREENS.P3=async v=>{
+  let tab=CTX.tabP3||"work";
+  const d=await api("/api/recon");const L=d.lines;
+  const c=k=>L.filter(x=>x.bucket===k).length;
+  const sumTax=(f,k)=>L.filter(f).reduce((s,x)=>s+(Number(x[k])||0),0);
+  const cmd=`<button class="btn pri" id="rr">Run reconciliation</button>${why(d.run_ts?`Last run ${d.run_ts} · books ${d.books} · 2B ${d.portal}`:`Books ${d.books} · 2B ${d.portal}`)}<span class="vsep"></span><button class="btn" id="x3">Export R3</button><button class="ghost" id="drw">Hide evidence ⟩</button>`;
+  workLayout(v,"P3","GSTR-2B reconciliation","Purchase register against GSTR-2B. Strongest key first; a key shared by two rows is never guessed. Value tolerance ₹"+(Number(S.meta.tol_value)/100).toFixed(2)+", date window "+esc(S.meta.tol_days)+" days (S2).",cmd,
+    tabsHtml([["work","Needs action",L.filter(x=>x.bucket!=="MATCHED"&&x.state==="open").length,1],["VALUE_DIFF","Value diff",c("VALUE_DIFF")],["PROPOSED","Proposed",c("PROPOSED")],["AMBIGUOUS","Ambiguous",c("AMBIGUOUS")],["ONLY_2B","Only in 2B",c("ONLY_2B")],["ONLY_BOOKS","Only in books",c("ONLY_BOOKS")],["NOT_CAPTURED","No inv no",c("NOT_CAPTURED")],["MATCHED","Matched",c("MATCHED")],["all","All",L.length]],tab));
+  if(!L.length){$("#work").outerHTML=`<div class="empty"><h3>No reconciliation yet</h3>Import the purchase register and the GSTR-2B JSON (C2), then run the reconciliation.</div>`;$("#rr").onclick=async()=>{if(await run(()=>api("/api/recon/run",{}),r=>`${r.lines} lines`))go("P3");};return;}
+  const sup=r=>r.p_party||r.b_party||"";
+  const g=Grid(v.querySelector("#gh"),{key:"id",cols:[
+    {k:"rn",h:"",min:38,ideal:38,frz:"L",cls:"rn",v:(r,i)=>i+1},
+    {k:"tk",h:"✓",min:28,ideal:28,frz:"L",cls:"tk",tdc:r=>BK[r.bucket][1]+(r.state!=="open"?"":""),v:r=>r.state==="accepted"||r.state==="added"?"✓":BK[r.bucket][0],title:r=>BK[r.bucket][2]+(r.state!=="open"?" · "+r.state:"")},
+    {k:"bucket",h:"Result",min:108,ideal:118,frz:"L",v:r=>`${esc(BK[r.bucket][2])}${r.state!=="open"?` <span class="chip">${esc(r.state)}</span>`:""}`},
+    {k:"sup",h:"Supplier",min:140,ideal:220,flex:3,v:r=>esc(sup(r)),title:sup},
+    {k:"gst",h:"GSTIN",min:132,ideal:136,cls:"mono",prio:3,v:r=>esc(r.p_gstin||r.b_gstin)},
+    {k:"b_no",h:"Books no",min:92,ideal:110,cls:"mono"},
+    {k:"b_date",h:"Books date",min:86,ideal:88,cls:"mono",prio:5,v:r=>dmy(r.b_date)},
+    {k:"b_tax",h:"Books tax",min:96,ideal:104,num:1,money:r=>r.b_tax||0,v:r=>r.b_id?inr(r.b_tax):""},
+    {k:"p_no",h:"2B no",min:92,ideal:110,cls:"mono",prio:7},
+    {k:"p_date",h:"2B date",min:86,ideal:88,cls:"mono",prio:4,v:r=>dmy(r.p_date)},
+    {k:"p_tax",h:"2B tax",min:96,ideal:104,num:1,money:r=>r.p_tax||0,v:r=>r.p_id?inr(r.p_tax):""},
+    {k:"pass",h:"Pass",min:120,ideal:150,cls:"meth",prio:2},
+    {k:"d_tax",h:"Tax diff",min:100,ideal:108,num:1,frz:"R",money:r=>r.d_tax,v:r=>r.d_tax?`<span style="color:var(--diff)">${inr(r.d_tax)}</span>`:"0.00"},
+  ],note:"Tax diff = books less 2B",onSelect:r=>{const dr=$("#drawer");if(!r){dr.innerHTML="";return;}
+    const cell=(a,b,f)=>{const bad=r.b_id&&r.p_id&&String(a)!==String(b);return `<span class="m${bad?" bad":""}">${f?f(a):esc(a)}</span><span class="m${bad?" bad":""}">${f?f(b):esc(b)}</span>`;};
+    const acts=[];if(r.state==="open"||r.state==="query"){if(r.bucket==="PROPOSED")acts.push(["accept","Accept match",1],["reject","Reject"]);if(r.bucket==="VALUE_DIFF")acts.push(["accept","Accept difference",1]);if(r.bucket==="ONLY_2B")acts.push(["add_to_books","Add to purchases (P2)",1]);if(r.state!=="query")acts.push(["query","Raise query"]);}
+    dr.innerHTML=`<h5>Books vs GSTR-2B</h5><div class="cmp"><span class="h"></span><span class="h">Books</span><span class="h">GSTR-2B</span><span>GSTIN</span>${cell(r.b_gstin||"",r.p_gstin||"")}<span>Number</span>${cell(r.b_no||"",r.p_no||"")}<span>Date</span>${cell(r.b_date||"",r.p_date||"",dmy)}<span>Type</span>${cell(r.b_type||"",r.p_type||"")}<span>Taxable</span>${cell(r.b_taxable??"",r.p_taxable??"",x=>x===""?"":inr(x))}<span>Tax</span>${cell(r.b_tax??"",r.p_tax??"",x=>x===""?"":inr(x))}</div>
+    <h5>Result</h5><div class="kv"><span>Bucket</span><span>${esc(BK[r.bucket][2])}</span><span>Pass</span><span class="m">${esc(r.pass)}</span><span>State</span><span>${esc(r.state)}</span>${r.p_id?`<span>ITC in 2B</span><span>${r.p_itc?"Available":"Not available"}${r.p_rcm?" · reverse charge":""}</span>`:""}</div>
+    ${r.flags?`<h5>Why</h5><div class="box">${esc(r.flags)}</div>`:""}
+    ${acts.length?`<h5>Decide</h5><div class="acts" style="flex-wrap:wrap">${acts.map(([a,l,p])=>`<button class="btn${p?" pri":""}" data-a="${a}">${l}</button>`).join("")}</div>`:""}
+    <h5>Working-paper remark</h5><div class="acts"><input class="w" id="rm" value="${esc(r.remark)}" aria-label="Remark"><button class="btn" data-a="note">Save</button></div>`;
+    dr.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{const r2=await run(()=>api("/api/recon/decide",{id:r.id,action:b.dataset.a,remark:$("#rm").value}));if(r2){toast(r2.message);CTX.selP3=r.id;await refresh();go("P3");}});}});
+  const filt=t=>L.filter(x=>t==="all"||(t==="work"?x.bucket!=="MATCHED"&&x.state==="open":x.bucket===t));
+  g.sel=CTX.selP3??null;g.set(filt(tab));
+  wireTabs(v,t=>{tab=t;CTX.tabP3=t;v.querySelectorAll(".strip button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));g.set(filt(t));});
+  $("#rr").onclick=async()=>{const ok=await dlg("Run reconciliation","<p>This replaces the current reconciliation lines, including decisions and remarks on them. Queries already raised stay in Q1. Continue?</p>",[["Cancel",null],["Run","y",1]]);if(ok&&await run(()=>api("/api/recon/run",{}),r=>`${r.lines} lines`)){await refresh();go("P3");}};
+  $("#x3").onclick=()=>dl("R3");
+  $("#drw").onclick=e=>{const w=$("#work");w.classList.toggle("nodrawer");CTX.drawer=!w.classList.contains("nodrawer");e.target.textContent=w.classList.contains("nodrawer")?"Show evidence ⟨":"Hide evidence ⟩";};
+};
+
+SCREENS.P4=async v=>{v.className="main page";v.innerHTML=head("P4","GSTR-1 & 3B working","Built from the imported sales register, GSTR-1 JSON, purchase register and GSTR-2B. Review before filing.")+`<div class="pagebody"><div class="rep" id="r1"></div><div class="rep" id="r2"></div></div>`;
+  await repInto($("#r1"),"R1");await repInto($("#r2"),"R2");};
+
+function bankCols(g){return [
+  {k:"src_row",h:"",min:40,ideal:40,frz:"L",cls:"rn"},tkCol,
+  {k:"txn_date",h:"Date",min:86,ideal:86,frz:"L",cls:"mono",v:r=>dmy(r.txn_date)},
+  {k:"narr",h:"Narration",min:170,ideal:340,flex:3,title:r=>r.narr},
+  {k:"ledger",h:"Ledger",min:150,ideal:220,flex:2,cls:"ed",title:r=>r.ledger,v:r=>r.ledger==="Suspense"?'<span class="susp">Suspense</span>':esc(r.ledger)},
+  {k:"vtype",h:"Vch",min:78,ideal:80,prio:6},
+  {k:"debit",h:"Payment",min:104,ideal:110,num:1,money:r=>r.debit,v:r=>r.debit?inr(r.debit):""},
+  {k:"credit",h:"Receipt",min:104,ideal:110,num:1,money:r=>r.credit,v:r=>r.credit?inr(r.credit):""},
+  {k:"basis",h:"Basis",min:88,ideal:96,cls:"meth",prio:4},
+  {k:"flag",h:"Flags",min:120,ideal:180,prio:3,title:r=>r.flag,v:r=>r.flag?`<span style="color:var(--diff)">${esc(r.flag)}</span>`:""},
+  {k:"reference",h:"UTR / Ref",min:120,ideal:150,cls:"mono",prio:1},
+  {k:"balance",h:"Balance",min:116,ideal:122,num:1,frz:"R",money:r=>r.balance,balance:1,v:r=>r.balance===null?"":inr(r.balance)},
+];}
+SCREENS.B1=async v=>{
+  let tab=CTX.tabB1||"all";
+  const d=await api("/api/bank"+(CTX.acct?"?account="+encodeURIComponent(CTX.acct):""));CTX.acct=d.account;const R=d.rows;
+  const k={all:R.length,susp:R.filter(r=>r.ledger==="Suspense"&&!DONE(r.status)).length,flag:R.filter(r=>r.flag).length,open:R.filter(r=>!DONE(r.status)).length,done:R.filter(r=>DONE(r.status)).length};
+  const filt=t=>R.filter(r=>t==="all"||(t==="susp"&&r.ledger==="Suspense"&&!DONE(r.status))||(t==="flag"&&r.flag)||(t==="open"&&!DONE(r.status))||(t==="done"&&DONE(r.status)));
+  const acc=d.accounts.length>1?`<select id="acc" class="btn">${d.accounts.map(a=>`<option${a.account===d.account?" selected":""}>${esc(a.account)}</option>`).join("")}</select><span class="vsep"></span>`:"";
+  const cmd=`${acc}<button class="btn pri" id="pT">Post to Tally</button><button class="btn" id="pX">Export Tally XML</button><button class="btn" id="pZ">Export for Zoho</button><span id="selwhy">${why("Suspense rows cannot be posted")}</span><span class="vsep"></span><button class="btn" id="setL">Set ledger…</button><button class="btn" id="rc">Re-apply rules</button><button class="ghost" id="drw">Hide evidence ⟩</button>`;
+  workLayout(v,"B1","Bank statement",R.length?`${esc(d.account)} · ${dmy(R[0].txn_date)} to ${dmy(R[R.length-1].txn_date)} · ${R.length} rows · order: override → rule → memory → library → Suspense`:"Import a bank statement in C2",cmd,
+    tabsHtml([["all","All",k.all],["susp","Suspense",k.susp,k.susp>0],["flag","Flags",k.flag,k.flag>0],["open","To post",k.open],["done","Posted or exported",k.done]],tab));
+  if(!R.length){$("#work").outerHTML=`<div class="empty"><h3>No bank statement yet</h3>Import one in C2. Give the bank ledger's name as it appears in Tally.</div>`;return;}
+  let g;g=Grid(v.querySelector("#gh"),{key:"id",multi:true,cols:bankCols(),onCheck:()=>{$("#selwhy").innerHTML=why(g.checked.size+" selected");},
+    onSelect:r=>{const dr=$("#drawer");if(!r){dr.innerHTML="";return;}
+      const extra=["vtype","reference"].filter(x=>g.hidden(x)&&r[x]).map(x=>`<span>${x==="vtype"?"Voucher":x==="reference"?"UTR / Ref":x[0].toUpperCase()+x.slice(1)}</span><span class="m">${esc(r[x])}</span>`).join("");
+      const dir=r.debit>0?"Payment":"Receipt";
+      dr.innerHTML=`<h5>Source</h5><div class="src">${esc(r.file_name)} · row ${r.src_row}
+${dmy(r.txn_date)} | ${esc(r.narr)} | ${r.debit?inr(r.debit):"0.00"} | ${r.credit?inr(r.credit):"0.00"} | ${r.balance===null?"":inr(r.balance)}
+sha256 ${esc(r.sha256.slice(0,4))}…${esc(r.sha256.slice(-4))} · imported ${esc(r.imported)}</div>
+      <h5>Classification</h5><div class="kv"><span>Ledger</span><span>${esc(r.ledger)}</span><span>Basis</span><span class="m">${esc(r.basis)}</span><span>Amount</span><span class="m">${inr(r.debit||r.credit)}</span>${extra}${r.last_post?`<span>Last attempt</span><span>${esc(r.last_post)}</span>`:""}</div>
+      ${r.flag?`<h5>Flags</h5><div class="box" style="border-left:3px solid var(--diff)">${esc(r.flag)}</div>`:""}
+      ${DONE(r.status)?"":`<h5>Set ledger</h5><div class="acts"><input class="w" id="eL" list="ledl" value="${r.ledger==="Suspense"?"":esc(r.ledger)}" placeholder="Ledger in Tally" aria-label="Ledger"><select id="eV">${["Payment","Receipt","Contra","Journal"].filter(x=>x!==(r.debit>0?"Receipt":"Payment")).map(x=>`<option${x===r.vtype?" selected":""}>${x}</option>`).join("")}</select></div><div class="acts"><button class="btn pri" id="sL" style="white-space:nowrap">Save and teach</button></div><p class="why" style="margin:6px 0 0">Three consistent corrections for the same counterparty make a proposal in L2.</p>`}
+      <div id="ck"></div>
+      <h5>Query to client</h5><div class="acts"><button class="btn" id="aq">Add to query register</button></div>${ledgerList()}`;
+      if($("#sL"))$("#sL").onclick=async()=>{const x=await run(()=>api("/api/bank/set",{ids:[r.id],ledger:$("#eL").value,vtype:$("#eV").value}));if(x){toast(x.new_proposals?`Saved. ${x.new_proposals} new rule proposal(s) in L2`:"Saved");CTX.selB1=r.id;await refresh();go("B1");}};
+      $("#aq").onclick=()=>addQuery("B1",r.id,r.txn_date,r.debit||r.credit,`${dmy(r.txn_date)} · ${inr(r.debit||r.credit)} · ${r.narr}: please give the nature of this entry and a supporting document.`);
+      if(r.ledger!=="Suspense")checkPanel("bank",r.id).then(h=>{const c=$("#ck");if(c)c.innerHTML=h;});else $("#ck").innerHTML=`<h5>Checks</h5><ul class="chk"><li><span class="t" style="color:var(--open)">✕</span>Cannot post: ledger is Suspense</li></ul>`;}});
+  g.sel=CTX.selB1??null;g.set(filt(tab));
+  wireTabs(v,t=>{tab=t;CTX.tabB1=t;v.querySelectorAll(".strip button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));g.set(filt(t));});
+  const reload=async()=>{await refresh();go("B1");};
+  $("#pT").onclick=()=>postFlow("bank",[...g.checked],"tally",R,reload);$("#pX").onclick=()=>postFlow("bank",[...g.checked],"xml",R,reload);$("#pZ").onclick=()=>postFlow("bank",[...g.checked],"zoho",R,reload);
+  $("#setL").onclick=async()=>{if(!g.checked.size)return toast("Select rows first",1);const x=await dlg("Set ledger",`<div class="f"><label>Ledger for ${g.checked.size} row(s)</label><input data-f="l" list="ledl"></div><div class="f" style="margin-top:8px"><label>Voucher type</label><select data-f="v"><option>Payment</option><option>Receipt</option><option>Contra</option><option>Journal</option></select></div><p class="why">Rows whose direction does not fit the voucher type are left alone.</p>${ledgerList()}`,[["Cancel",null],["Apply","a",1]]);if(x&&await run(()=>api("/api/bank/set",{ids:[...g.checked],ledger:x.form.l,vtype:x.form.v}),r=>`${r.updated} updated${r.new_proposals?`; ${r.new_proposals} proposal(s) in L2`:""}`))reload();};
+  $("#rc").onclick=async()=>{if(await run(()=>api("/api/bank/reclassify",{}),r=>`${r.changed} row(s) changed`))reload();};
+  const a=$("#acc");if(a)a.onchange=e=>{CTX.acct=e.target.value;go("B1");};
+  $("#drw").onclick=e=>{const w=$("#work");w.classList.toggle("nodrawer");CTX.drawer=!w.classList.contains("nodrawer");e.target.textContent=w.classList.contains("nodrawer")?"Show evidence ⟨":"Hide evidence ⟩";};
+};
+
+SCREENS.B2=async v=>{
+  v.className="main page";const G=await api("/api/suspense");
+  v.innerHTML=head("B2","Suspense groups","Suspense rows grouped by the words that identify the counterparty. Give a whole group a ledger at once; each row still counts as a correction for the learner.")+`<div class="pagebody">${G.length?G.map((g,i)=>`<section class="sec" style="grid-template-columns:300px 1fr"><div><h2 style="font-family:var(--f-num)">${esc(g.key)}</h2><div class="lead">${g.rows.length} row(s) · ${g.dir==="Dr"?"payments":"receipts"} · ${inr(g.rows.reduce((s,r)=>s+r.debit+r.credit,0))}</div>
+   <div class="acts" style="margin-top:10px"><input class="w" data-g="${i}" list="ledl" placeholder="Ledger in Tally" style="flex:1;border:1px solid var(--line);border-radius:4px;padding:5px 8px"><select data-v="${i}" class="btn">${(g.dir==="Dr"?["Payment","Contra","Journal"]:["Receipt","Contra","Journal"]).map(x=>`<option>${x}</option>`).join("")}</select></div><div class="acts"><button class="btn pri" data-apply="${i}">Apply to ${g.rows.length}</button><button class="btn" data-q="${i}">Query client</button></div></div>
+   <div><table class="plain"><tbody>${g.rows.map(r=>`<tr><td style="font-family:var(--f-num);white-space:nowrap">${dmy(r.txn_date)}</td><td>${esc(r.narr)}</td><td class="num" style="font-family:var(--f-num);text-align:right">${inr(r.debit||r.credit)}</td></tr>`).join("")}</tbody></table></div></section>`).join(""):`<div class="empty"><h3>No rows in Suspense</h3>Every bank row has a ledger.</div>`}</div>${ledgerList()}`;
+  v.querySelectorAll("[data-apply]").forEach(b=>b.onclick=async()=>{const i=+b.dataset.apply;const l=v.querySelector(`[data-g="${i}"]`).value;const vt=v.querySelector(`[data-v="${i}"]`).value;
+    if(await run(()=>api("/api/bank/set",{ids:G[i].rows.map(r=>r.id),ledger:l,vtype:vt}),r=>`${r.updated} row(s) set${r.new_proposals?`; ${r.new_proposals} proposal(s) in L2`:""}`)){await refresh();go("B2");}});
+  v.querySelectorAll("[data-q]").forEach(b=>b.onclick=()=>{const g=G[+b.dataset.q];addQuery("B2",g.rows[0].id,g.rows[0].txn_date,g.rows.reduce((s,r)=>s+r.debit+r.credit,0),`${g.rows.length} ${g.dir==="Dr"?"payment(s)":"receipt(s)"} described "${g.key}" totalling ${inr(g.rows.reduce((s,r)=>s+r.debit+r.credit,0))}: please tell us who this is and what for.`);});
+};
+
+SCREENS.B3=async v=>{
+  v.className="main page";const d=await api("/api/bank"+(CTX.acct?"?account="+encodeURIComponent(CTX.acct):""));const b=(await api("/api/batches")).filter(x=>x.kind==="bank");
+  const fl=d.rows.filter(r=>r.flag);
+  v.innerHTML=head("B3","Statement checks","Balance continuity, repeated rows across imports, and cash deposits that need a source")+`<div class="pagebody">
+  <section class="sec"><div><h2>Statements imported</h2></div><div><table class="plain"><thead><tr><th>#</th><th>Account</th><th>File</th><th class="num">Rows</th><th>Balance check</th><th>Notes</th></tr></thead><tbody>${b.map(x=>`<tr><td>${x.id}</td><td>${esc(x.account)}</td><td>${esc(x.file_name)}</td><td class="num">${x.rows_read}</td><td>${x.check_result==="ok"?'<span class="chip ok">carries</span>':'<span class="chip open">breaks</span>'}</td><td>${esc(x.notes)}</td></tr>`).join("")||'<tr><td colspan="6">No statements.</td></tr>'}</tbody></table></div></section>
+  <section class="sec"><div><h2>Flagged rows</h2><div class="lead">${fl.length} row(s) in ${esc(d.account||"")}. Raise a query from B1 where the client must explain.</div></div><div><table class="plain"><thead><tr><th>Date</th><th>Narration</th><th class="num">Amount</th><th>Flag</th></tr></thead><tbody>${fl.map(r=>`<tr><td style="font-family:var(--f-num)">${dmy(r.txn_date)}</td><td>${esc(r.narr)}</td><td style="font-family:var(--f-num);text-align:right">${inr(r.debit||r.credit)}</td><td style="color:var(--diff)">${esc(r.flag)}</td></tr>`).join("")||'<tr><td colspan="4">Nothing flagged.</td></tr>'}</tbody></table></div></section></div>`;
+};
+
+async function addQuery(source,ref,dt,amt,text){
+  const x=await dlg("Add to query register",`<div class="f"><label>Query to the client</label><textarea data-f="t">${esc(text)}</textarea></div>`,[["Cancel",null],["Add","a",1]]);
+  if(x&&await run(()=>api("/api/query/add",{source,ref_id:ref,txn_date:dt,amount:amt,text:x.form.t}),"Added to Q1"))refresh();
+}
+SCREENS.Q1=async v=>{
+  const Q=await api("/api/queries");let tab=CTX.tabQ1||"open";
+  workLayout(v,"Q1","Query register","Questions for the client, raised from any screen. Export R5 to send.",`<button class="btn pri" id="nq">New query</button><button class="btn" id="x5">Export R5</button>`,
+    tabsHtml([["open","Open",Q.filter(q=>q.status==="open").length],["answered","Answered",Q.filter(q=>q.status==="answered").length],["closed","Closed",Q.filter(q=>q.status==="closed").length],["all","All",Q.length]],tab));
+  const g=Grid(v.querySelector("#gh"),{key:"id",totals:false,cols:[
+    {k:"id",h:"Q#",min:44,ideal:44,frz:"L",cls:"rn"},{k:"source",h:"From",min:56,ideal:56,frz:"L",cls:"mono"},{k:"txn_date",h:"Date",min:86,ideal:86,cls:"mono",v:r=>dmy(r.txn_date)},
+    {k:"text",h:"Query",min:240,ideal:480,flex:4,title:r=>r.text},{k:"amount",h:"Amount",min:104,ideal:110,num:1,v:r=>r.amount?inr(r.amount):""},{k:"reply",h:"Client reply",min:140,ideal:220,flex:2,prio:4,title:r=>r.reply},{k:"status",h:"Status",min:84,ideal:84,frz:"R",v:r=>`<span class="chip ${r.status==="open"?"open":r.status==="answered"?"diff":"ok"}">${esc(r.status)}</span>`}],
+    onSelect:r=>{const d=$("#drawer");if(!r){d.innerHTML='<div class="empty">No queries here.</div>';return;}
+      d.innerHTML=`<h5>Query Q${r.id}</h5><div class="box">${esc(r.text)}</div><div class="kv" style="margin-top:8px"><span>Raised</span><span>${esc(r.ts)} · ${esc(r.actor)}</span><span>From</span><span>${esc(r.source)} · record ${r.ref_id}</span></div>
+      <h5>Client reply</h5><div class="f"><textarea id="rp">${esc(r.reply)}</textarea></div><div class="acts"><select id="qs">${["open","answered","closed"].map(s=>`<option${s===r.status?" selected":""}>${s}</option>`).join("")}</select><button class="btn pri" id="qsv">Save</button></div>`;
+      $("#qsv").onclick=async()=>{if(await run(()=>api("/api/query/set",{id:r.id,status:$("#qs").value,reply:$("#rp").value}),"Saved")){CTX.tabQ1=tab;await refresh();go("Q1");}};}});
+  const filt=t=>Q.filter(q=>t==="all"||q.status===t);g.set(filt(tab));
+  wireTabs(v,t=>{tab=t;CTX.tabQ1=t;v.querySelectorAll(".strip button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));g.set(filt(t));});
+  $("#nq").onclick=()=>addQuery("Q1",0,"",0,"").then(()=>go("Q1"));$("#x5").onclick=()=>dl("R5");
+};
+
+SCREENS.L1=async v=>{
+  v.className="main page";const d=await api("/api/rules");
+  v.innerHTML=head("L1","Rules","Client rules apply first, lowest priority number first. Keywords of four characters or fewer match whole words only, so ATM never matches TREATMENT.")+`<div class="pagebody">
+  <section class="sec"><div><h2>New or edited rule</h2><div class="lead">Test it against this client's bank rows before saving. Saving re-applies rules to rows not yet posted and not set by hand.</div></div>
+  <div class="form"><input type="hidden" id="rid"><div class="f"><label>Keywords (separate alternatives with |)</label><input id="rp" placeholder="e.g. TNEB|TANGEDCO"></div><div class="f"><label>Ledger</label><input id="rl" list="ledl"></div>
+  <div class="f"><label>Voucher type</label><select id="rv"><option>Payment</option><option>Receipt</option><option>Contra</option><option>Journal</option></select></div><div class="f"><label>Direction</label><select id="rd"><option value="Any">Any</option><option value="Dr">Withdrawals only</option><option value="Cr">Deposits only</option></select></div>
+  <div class="f"><label>Priority</label><input id="rpr" value="100" inputmode="numeric"></div><div class="f" style="align-self:end"><button class="btn" id="rt">Test</button> <button class="btn pri" id="rs">Save rule</button></div><div class="full" id="rtest"></div></div></section>
+  <section class="sec" style="grid-template-columns:1fr;max-width:none"><div><h2>Rules for this client</h2></div><table class="plain"><thead><tr><th>#</th><th>Keywords</th><th>Ledger</th><th>Voucher</th><th>Direction</th><th class="num">Priority</th><th class="num">Rows hit</th><th>Origin</th><th></th></tr></thead><tbody>${d.rules.map(r=>`<tr style="${r.active?"":"opacity:.5"}"><td>${r.id}</td><td style="font-family:var(--f-num)">${esc(r.pattern)}</td><td>${esc(r.ledger)}</td><td>${esc(r.vtype)}</td><td>${esc(r.direction)}</td><td class="num">${r.priority}</td><td class="num">${r.hits}</td><td>${esc(r.origin)}</td><td><button class="btn" data-e="${r.id}">Edit</button> <button class="btn" data-t="${r.id}">${r.active?"Switch off":"Switch on"}</button></td></tr>`).join("")||'<tr><td colspan="9">No rules yet. Approve proposals in L2, or add one above.</td></tr>'}</tbody></table></section></div>${ledgerList()}`;
+  const body=()=>({id:+$("#rid").value||0,pattern:$("#rp").value,ledger:$("#rl").value,vtype:$("#rv").value,direction:$("#rd").value,priority:+$("#rpr").value||100});
+  $("#rt").onclick=async()=>{const r=await run(()=>api("/api/rule/test",body()));if(r)$("#rtest").innerHTML=`<div class="msg${r.disagree?" warn":""}">Hits ${r.hits} row(s)${r.disagree?`; ${r.disagree} already sit in a different ledger`:""}.${r.sample.length?`<br>${r.sample.map(s=>`${dmy(s.txn_date)} · ${esc(s.narr)} · ${esc(s.ledger)}`).join("<br>")}`:""}</div>`;};
+  $("#rs").onclick=async()=>{if(await run(()=>api("/api/rule/save",body()),r=>`Saved; ${r.reclassified} row(s) re-classified`)){await refresh();go("L1");}};
+  v.querySelectorAll("[data-t]").forEach(b=>b.onclick=async()=>{if(await run(()=>api("/api/rule/toggle",{id:+b.dataset.t}),r=>`${r.reclassified} row(s) re-classified`)){await refresh();go("L1");}});
+  v.querySelectorAll("[data-e]").forEach(b=>b.onclick=()=>{const r=d.rules.find(x=>x.id===+b.dataset.e);$("#rid").value=r.id;$("#rp").value=r.pattern;$("#rl").value=r.ledger;$("#rv").value=r.vtype;$("#rd").value=r.direction;$("#rpr").value=r.priority;$("#rp").focus();});
+};
+SCREENS.L2=async v=>{
+  v.className="main page";const d=await api("/api/rules");const P=d.proposals;
+  v.innerHTML=head("L2","Proposals","What the learner noticed from your corrections. Nothing is learned until a person approves it here.")+`<div class="pagebody">${P.length?P.map(p=>`<section class="sec"><div><h2 style="font-family:var(--f-num)">${esc(p.key.split("|")[0])}</h2><div class="lead">${p.direction==="Dr"?"Withdrawals":"Deposits"} · proposed ${esc(p.ts)}</div></div>
+  <div>${p.status==="open"?`<div class="prop">Narrations with <b>${esc(p.key.split("|")[0])}</b> → <b>${esc(p.ledger)}</b>, ${esc(p.vtype)}.<br>Corrected this way ${p.support} time(s) · to another ledger ${p.overrides} time(s).<div class="acts"><button class="btn pri" data-a="accept" data-id="${p.id}">Approve as memory</button><button class="btn" data-a="rule" data-id="${p.id}">Make it a rule</button><button class="btn" data-a="reject" data-id="${p.id}">Reject</button></div><p class="why" style="margin:8px 0 0">Memory applies after client rules; a rule can be edited and switched off in L1.</p></div>`:`<div class="box">${esc(p.ledger)}, ${esc(p.vtype)} · support ${p.support}, overrides ${p.overrides} · <span class="chip ${p.status==="rejected"?"open":"ok"}">${esc(p.status)}</span></div>`}</div></section>`).join(""):`<div class="empty"><h3>No proposals yet</h3>Set ledgers on bank rows in B1 or B2. Three consistent corrections for the same counterparty create a proposal.</div>`}</div>`;
+  v.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{if(await run(()=>api("/api/proposal/decide",{id:+b.dataset.id,action:b.dataset.a}),r=>`Done; ${r.reclassified} row(s) re-classified`)){await refresh();go("L2");}});
+};
+SCREENS.L3=async v=>{
+  v.className="main page";const d=await api("/api/rules");
+  v.innerHTML=head("L3","Rule library","Common bank narrations. Off by default: switch on per client after reading the list.")+`<div class="pagebody"><section class="sec"><div><h2>For this client</h2><div class="lead">The library applies after client rules and memory, and before Suspense.</div></div><div><div class="seg" id="lib"><button data-v="off" aria-pressed="${!d.library_on}">Off</button><button data-v="on" aria-pressed="${d.library_on}">On</button></div></div></section>
+  <section class="sec" style="grid-template-columns:1fr;max-width:none"><table class="plain"><thead><tr><th>Keywords</th><th>Ledger</th><th>Voucher</th><th>Direction</th></tr></thead><tbody>${d.library.map(r=>`<tr><td style="font-family:var(--f-num)">${esc(r.pattern)}</td><td>${esc(r.ledger)}</td><td>${esc(r.vtype)}</td><td>${esc(r.direction)}</td></tr>`).join("")}</tbody></table></section></div>`;
+  $("#lib").onclick=async e=>{const b=e.target.closest("button");if(b&&await run(()=>api("/api/settings",{library_rules:b.dataset.v}),"Library "+b.dataset.v)){await refresh();go("L3");}};
+};
+
+SCREENS.S1=async v=>{
+  v.className="main page";
+  v.innerHTML=head("S1","GST portal","How GSTR-2B and GSTR-1 files reach VoucherFlow")+`<div class="pagebody">
+  <section class="sec"><div><h2>Route in use</h2><div class="lead">Manual download is the default and the only route in this prototype.</div></div><div><div class="seg"><button aria-pressed="true">Manual download</button><button disabled title="Needs administrator approval and a written permission note">Automatic session</button></div>
+   <ol style="font-size:12.5px;line-height:1.8;margin:14px 0 0;padding-left:18px"><li>Sign in at the GST portal in your own browser.</li><li>Returns dashboard → GSTR-2B → Download JSON (or GSTR-1 → Download JSON).</li><li>Drop the file in C2. VoucherFlow reads the period and stores the file hash.</li></ol></div></section>
+  <section class="sec"><div><h2>Why automation is gated</h2></div><div class="gate">The portal's terms of use treat automated access (scraping) as unauthorised. An automatic session would need an administrator switch, a written permission note on file, and the client's own login, and would be recorded in the audit trail. It is not built into this prototype.</div></div></section>
+  <section class="sec"><div><h2>GSTIN checks</h2></div><div class="box">VoucherFlow tests the GSTIN check digit offline on import and before posting. It does not look up GSTINs on the portal.</div></section></div>`;
+};
+SCREENS.S2=async v=>{
+  v.className="main page";const m=S.meta;
+  v.innerHTML=head("S2","Tally connection","TallyPrime's HTTP server on this PC or the office network")+`<div class="pagebody">
+  <section class="sec"><div><h2>Where Tally listens</h2><div class="lead">In TallyPrime: F1 Help → Settings → Connectivity → Client/Server configuration. Set TallyPrime to act as Server or Both, port 9000. Load the client's company.</div></div>
+   <div class="form"><div class="f"><label>Host</label><input id="th" value="${esc(m.tally_host)}"><div class="hint">localhost, or an office address such as 192.168.1.20. Internet addresses are refused.</div></div><div class="f"><label>Port</label><input id="tp" value="${esc(m.tally_port)}" inputmode="numeric"></div>
+   <div class="f full"><label>Company name exactly as in Tally</label><input id="tc" value="${esc(m.tally_company)}" list="cl"><datalist id="cl"></datalist></div>
+   <div class="f full row"><button class="btn pri" id="ts">Save</button><button class="btn" id="tt">Test connection</button><button class="btn" id="tl">Fetch ledger list</button>${m.tally_ledgers_n?`<button class="btn" id="tx">Forget ledger list</button>`:""}</div><div class="full" id="tres"></div></div></section>
+  <section class="sec"><div><h2>Ledger list</h2></div><div class="box">${m.tally_ledgers_n?`${m.tally_ledgers_n} ledgers fetched on ${esc(m.tally_ledgers_ts)}. The checker refuses vouchers that name a ledger not in this list.`:"Not fetched. Without it, ledger names are checked by Tally itself when you post, and a wrong name comes back as a rejection in R7."}</div></section>
+  <section class="sec"><div><h2>Matching tolerances</h2><div class="lead">Used by P3.</div></div><div class="form"><div class="f"><label>Value tolerance (paise)</label><input id="tv" value="${esc(m.tol_value)}" inputmode="numeric"></div><div class="f"><label>Date window (days)</label><input id="td" value="${esc(m.tol_days)}" inputmode="numeric"></div><div class="f"><button class="btn" id="tsv">Save tolerances</button></div></div></section>
+  <section class="sec"><div><h2>How posting behaves</h2></div><ul class="ctl"><li><b>One</b>Each voucher goes in its own request, so each gets its own answer in R7.</li><li><b>Twice</b>A voucher with the same idempotency key already posted is not sent again.</li><li><b>Silent</b>No answer: the record is marked unknown. Check the Day Book and resolve it in R7 before posting again.</li><li><b>Offline</b>Tally not reachable: the vouchers are written to an XML file in the outbox and recorded as exported.</li></ul></section></div>`;
+  $("#ts").onclick=async()=>{if(await run(()=>api("/api/settings",{tally_host:$("#th").value,tally_port:$("#tp").value,tally_company:$("#tc").value}),"Saved"))refresh();};
+  $("#tsv").onclick=async()=>{if(await run(()=>api("/api/settings",{tol_value:$("#tv").value,tol_days:$("#td").value}),"Saved"))refresh();};
+  $("#tt").onclick=async()=>{$("#tres").innerHTML='<div class="msg">Asking Tally…</div>';const r=await run(()=>api("/api/tally/test",{}));if(!r)return;
+    if(r.ok){CTX.tally=r.companies.length?"connected":"no company";$("#tres").innerHTML=`<div class="msg">TallyPrime answered. Companies open: ${r.companies.map(esc).join(", ")||"none"}.</div>`;$("#cl").innerHTML=r.companies.map(c=>`<option value="${esc(c)}">`).join("");}
+    else{CTX.tally=false;$("#tres").innerHTML=`<div class="msg err">${esc(r.message)}</div>`;}chrome();};
+  $("#tl").onclick=async()=>{if(await run(()=>api("/api/tally/ledgers",{}),r=>`${r.n} ledgers fetched`)){await refresh();await loadLedgers();go("S2");}};
+  const tx=$("#tx");if(tx)tx.onclick=async()=>{if(await run(()=>api("/api/tally/clear_ledgers",{}),"Cleared")){await refresh();go("S2");}};
+};
+SCREENS.S3=async v=>{
+  v.className="main page";
+  v.innerHTML=head("S3","Zoho connection","Zoho Books")+`<div class="pagebody">
+  <section class="sec"><div><h2>In this prototype</h2></div><div class="gate">"Export for Zoho" writes a Zoho Books journal file (JSON) to the outbox and records it in R7 as exported. VoucherFlow does not call Zoho's API yet.</div></section>
+  <section class="sec"><div><h2>For the live link</h2><div class="lead">Planned for the product build.</div></div><div class="form locked"><div class="f"><label>Data centre</label><select><option>India (zoho.in)</option></select></div><div class="f"><label>Organisation ID</label><input placeholder="from Zoho Books settings"></div><div class="f full"><label>Sign-in</label><input placeholder="OAuth through the firm's Zoho API client; tokens kept in Windows Credential Manager"></div></div></section></div>`;
+};
+SCREENS.S4=async v=>{
+  v.className="main page";const m=S.meta;
+  v.innerHTML=head("S4","AI corner","Optional help with bank narrations and document reading. Off by default for every client.")+`<div class="pagebody">
+  <section class="sec"><div><h2>AI for this client</h2><div class="lead">AI may suggest; it never posts. Every suggestion shows "AI n%" as its basis and waits for a person.</div></div><div><div class="seg" id="mode">${[["off","Off"],["local","Local model"],["cloud","Cloud, masked"]].map(([k,l])=>`<button data-m="${k}" aria-pressed="${m.ai_mode===k}">${l}</button>`).join("")}</div></div></section>
+  <div id="aiOn" class="${m.ai_mode==="off"?"locked":""}">
+  <section class="sec"><div><h2>Provider</h2><div class="lead">Any provider you choose. The key is not stored in the workspace.</div></div><div class="form">
+   <div class="f"><label>Provider</label><select id="prov">${["Anthropic (Claude)","OpenAI","Google Gemini","Azure OpenAI","OpenAI-compatible endpoint","Ollama (local)"].map(p=>`<option${p===m.ai_provider?" selected":""}>${p}</option>`).join("")}</select></div>
+   <div class="f"><label>Model</label><input id="mdl" value="${esc(m.ai_model)}" placeholder="model name"></div>
+   <div class="f full"><label>Endpoint (compatible, Azure, Ollama)</label><input id="ep" value="${esc(m.ai_endpoint)}" placeholder="https://… or http://localhost:11434"></div>
+   <div class="f full"><label>API key</label><input disabled placeholder="Stored in Windows Credential Manager in the product build. This prototype accepts no key and sends nothing."></div>
+   <div class="f"><button class="btn pri" id="sv">Save</button></div></div></section>
+  <section class="sec"><div><h2>What leaves this PC</h2><div class="lead">Masking runs before any cloud call. Try it with a narration or an invoice line.</div></div><div>
+   <div class="f"><textarea id="pin">NEFT CR-KKBK0000958-TIRUPUR GARMENTS EXP-INV KSM/0412 GSTIN 33AAFCT6210L1ZE a/c 50200004471 ph 9840012345 ramesh.elec@okicici</textarea></div><div class="acts"><button class="btn" id="pv">Preview masking</button></div><div class="pv" id="pvo" style="margin-top:10px"></div></div></section>
+  <section class="sec"><div><h2>Controls</h2></div><ul class="ctl">
+   <li><b>G1</b>Client data is personal data under the DPDP Act 2023; AI use is a stated purpose, off until switched on per client.</li>
+   <li><b>G3</b>GSTIN, PAN, IFSC, account numbers, phone numbers, e-mail and UPI IDs, and known party names are replaced by tokens before sending.</li>
+   <li><b>G5</b>Image-only PDFs go to a cloud model only with a separate, explicit consent.</li>
+   <li><b>G7</b>Each AI call is logged (time, provider, model, masked prompt hash) in the hash-chained audit trail.</li>
+   <li><b>G9</b>Human oversight: AI output is a proposal with its confidence; posting stays with the checker and a person (EU AI Act Art. 14 principle).</li>
+   <li><b>G11</b>Provider risk recorded per COBIT 2019 APO10 / APO12; keys never in files.</li></ul></section></div></div>`;
+  $("#mode").onclick=async e=>{const b=e.target.closest("button");if(!b)return;
+    if(b.dataset.m==="cloud"){const ok=await dlg("Turn on cloud AI for this client",`<p>Masked text (see the preview) may be sent to the provider you choose, for classification suggestions only. Party names and identifiers are replaced by tokens first. You can switch it off at any time.</p>`,[["Cancel",null],["Turn on","y",1]]);if(!ok)return;}
+    if(await run(()=>api("/api/settings",{ai_mode:b.dataset.m}),"AI mode: "+b.dataset.m)){await refresh();go("S4");}};
+  $("#sv").onclick=async()=>{if(await run(()=>api("/api/settings",{ai_provider:$("#prov").value,ai_model:$("#mdl").value,ai_endpoint:$("#ep").value}),"Saved"))refresh();};
+  $("#pv").onclick=async()=>{const r=await run(()=>api("/api/ai/preview",{text:$("#pin").value}));if(r)$("#pvo").innerHTML=`<div><h4>On this PC</h4>${esc($("#pin").value)}</div><div class="out"><h4>Would be sent</h4>${esc(r.masked).replace(/\[([A-Z]+-\d+)\]/g,'<span class="mask">[$1]</span>')}<br><br><span class="why">${r.counts.map(([k,n])=>`${k} ${n}`).join(" · ")}</span></div>`;};
+};
+
+/* ---------- reports ---------- */
+function dl(id){const a=document.createElement("a");a.href=`/api/report?id=${id}&fmt=xlsx&t=${TOKEN}`;a.download="";document.body.appendChild(a);a.click();a.remove();toast(id+" exported to your Downloads folder");}
+async function repInto(el,id){
+  const r=await api("/api/report?id="+id);
+  el.innerHTML=r.sheets.map(s=>{const tot=new Map(s.totals);
+    return `<h3>${esc(s.title)}</h3><div class="scroll"><table class="plain"><thead><tr>${s.headers.map((h,i)=>`<th class="${s.rows[0]&&typeof s.rows[0][i]==="object"?"num":""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${s.rows.map(row=>`<tr>${row.map(c=>typeof c==="object"?`<td class="num">${c.m!==undefined?inr(c.m):c.n}</td>`:`<td title="${esc(c)}">${esc(/^\d{4}-\d\d-\d\d$/.test(c)?dmy(c):/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(c)?dmy(c.slice(0,10))+c.slice(10):c)}</td>`).join("")}</tr>`).join("")||`<tr><td colspan="${s.headers.length}">No records.</td></tr>`}${s.totals.length&&s.rows.length?`<tr class="t">${s.headers.map((h,i)=>i===0?`<td>Total (${s.rows.length})</td>`:tot.has(i)?`<td class="num">${inr(tot.get(i))}</td>`:"<td></td>").join("")}</tr>`:""}</tbody></table></div>`;}).join("");
+  return r;
+}
+const RDESC={R1:"Outward supplies by section, type and rate, with the document list",R2:"3.1(a), 4A and 4B from imported records, with ITC per books for comparison",R3:"Reconciliation buckets and every line, with remarks",R4:"Bank rows by ledger and by how each was classified",R5:"Every query raised, with replies",
+ R6:"Every file brought into VoucherFlow: when, by whom, SHA-256 of the file, rows read and skipped, and how many of its records are now posted",
+ R7:"Every attempt to post or export: Tally's own answer (created, altered, errors), the voucher XML hash and the idempotency key. Use it when a client says an entry was never passed, or was passed twice.",
+ R8:"Imported against posted, by batch, and the list of records not in Tally with the last reason",R9:"Every action in this workspace, each entry chained to the one before by SHA-256"};
+["R1","R2","R3","R4","R5","R6","R7","R8","R9"].forEach(id=>{SCREENS[id]=async v=>{
+  v.className="main page";
+  v.innerHTML=head(id,NAME[id],esc(RDESC[id]))+`<div class="cmd"><button class="btn pri" id="xx">Export XLSX</button>${id==="R9"?'<button class="btn" id="vf">Verify chain</button>':""}<span class="why">Arial; 14 pt headings, 12 pt body; client, user, time and audit-chain head on every sheet</span></div><div class="pagebody"><div class="rep"><div id="unk"></div><div class="metaline" id="ml"></div><div id="rb">Loading…</div></div></div>`;
+  $("#xx").onclick=()=>dl(id);
+  if(id==="R9")$("#vf").onclick=async()=>{const r=await run(()=>api("/api/audit/verify"));if(r)dlg("Audit chain",r.ok?`<p>Intact: ${r.entries} entries, each hash recomputed from the entry and the one before.</p>`:`<p style="color:var(--open)">Broken at entry ${r.broken_at}. An entry was changed or removed outside VoucherFlow.</p>`);};
+  if(id==="R7"){const P=(await api("/api/postings")).filter(p=>p.status==="unknown");
+    if(P.length)$("#unk").innerHTML=`<h3>Unknown results to resolve</h3>${P.map(p=>`<div class="msg warn">Posting #${p.id} · ${esc(p.ts)} · ${esc(p.voucher_type)} ${esc(p.voucher_no)} · ${esc(p.party)} · ${inr(p.amount)}<div class="acts"><button class="btn" data-r="${p.id}" data-s="posted">Found in Tally</button><button class="btn" data-r="${p.id}" data-s="not_posted">Not in Tally</button></div></div>`).join("")}`;
+    $("#unk").querySelectorAll("[data-r]").forEach(b=>b.onclick=async()=>{const x=await dlg("How did you check?",`<div class="f"><label>Note for the audit trail</label><input data-f="n" placeholder="e.g. Day Book 15-04-2026, voucher 214"></div>`,[["Cancel",null],["Save","s",1]]);if(x&&await run(()=>api("/api/posting/resolve",{id:+b.dataset.r,result:b.dataset.s,note:x.form.n}),"Resolved")){await refresh();go("R7");}});}
+  const r=await repInto($("#rb"),id);$("#ml").innerHTML=r.meta.map(([k,x])=>`<span>${esc(k)} <b>${esc(x)}</b></span>`).join("");
+};});
+
+/* ---------- top bar ---------- */
+const H=document.documentElement;
+function contrast(hex){const c=hex.match(/\w\w/g).map(x=>parseInt(x,16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4));const L=.2126*c[0]+.7152*c[1]+.0722*c[2];return 1.05/(L+.05);}
+function applyLook(){const a=localStorage.vfAccent||"orange";if(a.startsWith("#")){H.style.setProperty("--accent",a);$("#custom").value=a;const k=contrast(a);$("#cwarn").textContent=k<3?`${k.toFixed(1)}:1, too light`:"";}else{H.style.removeProperty("--accent");H.dataset.accent=a;$("#cwarn").textContent="";}
+  document.querySelectorAll("#sw button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.a===a));
+  H.dataset.theme=localStorage.vfTheme||"light";$("#theme").textContent=H.dataset.theme==="dark"?"Light":"Dark";H.dataset.density=localStorage.vfDens||"comfort";$("#dens").textContent=H.dataset.density==="compact"?"Comfortable":"Compact";}
+document.querySelectorAll("#sw button").forEach(b=>b.onclick=()=>{localStorage.vfAccent=b.dataset.a;applyLook();});
+$("#custom").oninput=e=>{localStorage.vfAccent=e.target.value;applyLook();};
+$("#theme").onclick=()=>{localStorage.vfTheme=H.dataset.theme==="dark"?"light":"dark";applyLook();};
+$("#dens").onclick=()=>{localStorage.vfDens=H.dataset.density==="compact"?"comfort":"compact";applyLook();};
+$("#wsBtn").onclick=()=>go("C1");
+$("#quit").onclick=async()=>{const ok=await dlg("Quit VoucherFlow","<p>Everything is already saved in the workspace file. Quit now?</p>",[["Cancel",null],["Quit","q",1]]);if(ok){await api("/api/quit",{}).catch(()=>0);document.body.innerHTML='<div class="empty" style="padding:80px"><h3>VoucherFlow has closed</h3>You can close this window.</div>';}};
+function palette(){
+  const all=MENU.flatMap(m=>m[2]);const w=document.createElement("div");w.className="pal";w.innerHTML=`<input placeholder="Type a screen: P3, bank, posting register…" aria-label="Go to screen"><div></div>`;document.body.appendChild(w);
+  const inp=w.querySelector("input"),list=w.querySelector("div");let idx=0,hits=all;
+  const draw=()=>{const t=inp.value.toLowerCase();hits=all.filter(([r,n])=>!t||r.toLowerCase().startsWith(t)||n.toLowerCase().includes(t));idx=Math.min(idx,Math.max(0,hits.length-1));list.innerHTML=hits.map(([r,n],i)=>`<a data-r="${r}" class="${i===idx?"on":""}"><span>${r}</span>${esc(n)}</a>`).join("");};
+  const close=()=>w.remove();inp.oninput=()=>{idx=0;draw();};
+  inp.onkeydown=e=>{if(e.key==="Escape")close();if(e.key==="ArrowDown"){idx=Math.min(hits.length-1,idx+1);draw();}if(e.key==="ArrowUp"){idx=Math.max(0,idx-1);draw();}if(e.key==="Enter"&&hits[idx]){close();go(hits[idx][0]);}};
+  list.onclick=e=>{const a=e.target.closest("a");if(a){close();go(a.dataset.r);}};inp.onblur=()=>setTimeout(close,150);draw();inp.focus();
+}
+$("#qk").onfocus=e=>{e.target.blur();palette();};
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();palette();}});
+
+(async()=>{applyLook();if(!TOKEN){document.body.innerHTML='<div class="empty" style="padding:80px"><h3>Start VoucherFlow from its program file</h3>This page opens with a session key. Run VoucherFlow.exe again.</div>';return;}
+  try{await refresh();}catch(e){document.body.innerHTML=`<div class="empty" style="padding:80px"><h3>VoucherFlow is not running</h3>${esc(e.message)}</div>`;return;}
+  if(S.meta){await loadLedgers();go("P1");}else go("C1");})();
+</script>
+</body>
+</html>
