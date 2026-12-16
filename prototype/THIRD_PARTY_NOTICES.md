@@ -150,4 +150,5 @@ All are under permissive licences (MIT, Apache-2.0, BSD, Zlib, Unicode-3.0, Unli
   The model repository states no separate licence for the weights. Confirm their licence before any distribution outside the firm.
 - **SQLCipher** (Zetetic LLC), BSD-style licence, with **OpenSSL** (Apache-2.0), built in through rusqlite.
 - **Tauri 2** (The Tauri Programme), MIT OR Apache-2.0; uses Microsoft WebView2 on Windows.
+- **tungstenite** (Alexey Galakhov, Daniel Abramov), MIT OR Apache-2.0; drives the visible Chrome or Edge window over the DevTools protocol for the automated portal session.
 - **WebView2Loader.dll** (Microsoft), shipped beside the exe as permitted by the Microsoft WebView2 SDK licence; from the webview2-com-sys crate.

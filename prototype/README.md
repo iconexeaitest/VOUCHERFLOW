@@ -93,12 +93,13 @@ Every XLSX export uses Arial, with 14 pt headings and 12 pt body text. Each shee
 - OCR of scanned statements (PDF, PNG, JPEG) on the PC with the open-source ocrs engine.
 - B4 bank formats; split entries by ledger and cost centre, split rules and split proposals.
 - Tauri 2 desktop window.
+- S1 data route per client: manual download (default), GSP API (date of API access recorded; no adapter), or automated portal session. The automated session is behind an office switch that is off by default and needs a written-permission reference. The operator types the captcha and any OTP; the password is not stored; R6 shows each file's source.
 
 **Not built yet:**
 - Automatic inbox watching (Scan is a click today).
 - Roles tied to Windows logins; code signing (needs the firm's certificate); an updater.
 - Reverse-charge vouchers: listed and paid in cash in R12, not posted.
-- GST portal automation: gated off by design.
+- Automated portal session: tested against a stand-in portal only (`tests/fakeportal.py`). The live portal walk is the first real run; page selectors are in `portal_recipe.json` (data folder) so a portal change needs no rebuild.
 - Proof in a real TallyPrime company: see `docs/08_Tally_Proof_Kit.md`.
 
 ## Security in the prototype

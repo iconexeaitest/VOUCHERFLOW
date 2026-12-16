@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS tally_book(
 
 /// Columns added after 0.2.0: (table, column, type). ALTER fails harmlessly when a column exists.
 const ADDED: &[(&str, &str, &str)] = &[
+    ("import_batch", "via", "TEXT DEFAULT 'manual'"),
     ("correction", "from_basis", "TEXT"),
     ("doc", "sec", "TEXT"),
     ("doc", "hsn", "TEXT"),

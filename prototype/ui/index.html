@@ -885,7 +885,11 @@ const HELP=[
   <h3>Connect</h3><ol><li>Type the host. Use localhost, or an office address such as 192.168.1.20.</li><li>Click <b>Save</b>. Click <b>Test connection</b>.</li><li>Click <b>Fetch ledger list</b>.</li></ol>
   <p>VoucherFlow does not connect to an internet address. Use <b>Request encoding: UTF-16</b> if Tally shows wrong characters.</p>`},
  {id:"S1",t:"GST portal, Zoho and the AI corner",refs:["S1","S3","S4"],mock:{ref:"S4",form:["Mode","Provider","Model","Endpoint"],cmd:["Save","Preview masking"],hl:"Preview masking"},body:`
-  <h3>S1 GST portal</h3><p>Download GSTR-2B and GSTR-1 JSON from the portal in your browser. Import the files in C2. Automatic portal access is off. It needs written permission.</p>
+  <h3>S1 GST portal</h3><p>Each client has a data route. Manual download is the default: download GSTR-2B and GSTR-1 JSON from the portal in your browser and import the files in C2.</p>
+  <p>Office switch: the automated portal session is off by default. To turn it on, confirm that you read the portal's terms and conditions and give the written-permission reference. VoucherFlow records who turned the switch on or off, and when, in the audit trail. Turn it off again in S1. The reference stays on record.</p>
+  <p>Automated portal session: when the switch is on, choose this route for the client. Give the client's portal user name and password, the returns and the months. A Chrome or Edge window opens. Type the captcha in VoucherFlow when it shows the picture. VoucherFlow does not read or solve captchas. If the portal sends an OTP, type it in the same way. The password is not stored. Downloaded files wait in the portal inbox. Click "Import downloaded files" to import them. R6 shows "portal_auto" as their source.</p>
+  <p>If the portal refuses the session, VoucherFlow stops at once and does not sign in again for 45 minutes. GSTR-1 files that the portal prepares later: run the session again after about 20 minutes. "Check portal access" opens the sign-in page only.</p>
+  <p>GSP API: record the date up to which the client allows API access (at most 30 days). This build has no GSP adapter.</p>
   <h3>S3 Zoho</h3><ol><li>Type the data centre, organisation ID and client ID.</li><li>Type the client secret and the refresh token. VoucherFlow keeps them in Windows Credential Manager.</li><li>Click <b>Save</b>. Click <b>Test connection</b>.</li></ol><p>Then <b>Export for Zoho</b> creates each journal in Zoho Books. Without a connection, VoucherFlow writes a journal file in the outbox.</p>
   <h3>S4 AI corner</h3><p>The AI is off by default. VoucherFlow does all checks and postings without AI.</p><ol><li>Select a mode. Type the provider, model and endpoint.</li><li>Type sample text. Click <b>Preview masking</b>.</li><li>Make sure that names, GSTIN, PAN, account numbers, UPI IDs, phone numbers and e-mail addresses show as masks.</li></ol>
   <h3>To get AI suggestions</h3><ol><li>Type the API key in S4 and click <b>Save</b>. The key goes to Windows Credential Manager.</li><li>In B1, select Suspense rows. Click <b>Ask AI (masked)</b>.</li><li>Each suggestion shows "AI n%" as its basis. Make sure that it is correct. Click <b>Confirm suggestions</b>. VoucherFlow does not post a suggestion that is not confirmed.</li></ol>
@@ -993,12 +997,79 @@ SCREENS.L3=async v=>{
 
 SCREENS.S1=async v=>{
   v.className="main page";
+  const R=await api("/api/route");const o=R.office||{},rt=R.route||"manual",open=!!S.meta;
+  const RL={manual:"Manual download",api:"GSP API",browser:"Automated portal session"};
+  const fyM=()=>{const f=(S.meta&&S.meta.fy)||"2026-27",y=+f.slice(0,4);return [4,5,6,7,8,9,10,11,12,1,2,3].map(m=>`${m<4?y+1:y}-${String(m).padStart(2,"0")}`);};
+  const mName=m=>new Date(m+"-01T00:00:00").toLocaleString("en-IN",{month:"short",year:"numeric"});
   v.innerHTML=head("S1","GST portal","How GSTR-2B and GSTR-1 files reach VoucherFlow")+`<div class="pagebody">
-  <section class="sec"><div><h2>Route in use</h2><div class="lead">Manual download is the default and the only route in this prototype.</div></div><div><div class="seg"><button aria-pressed="true">Manual download</button><button disabled title="Needs administrator approval and a written permission note">Automatic session</button></div>
-   <ol style="font-size:12.5px;line-height:1.8;margin:14px 0 0;padding-left:18px"><li>Sign in at the GST portal in your own browser.</li><li>Returns dashboard → GSTR-2B → Download JSON (or GSTR-1 → Download JSON).</li><li>Drop the file in C2. VoucherFlow reads the period and stores the file hash.</li></ol></div></section>
-  <section class="sec"><div><h2>Why automation is gated</h2></div><div class="gate">The portal's terms of use treat automated access (scraping) as unauthorised. An automatic session would need an administrator switch, a written permission note on file, and the client's own login, and would be recorded in the audit trail. It is not built into this prototype.</div></div></section>
+  <section class="sec"><div><h2>Office switch</h2><div class="lead">Automated portal session for this PC. Off by default. Turning it on needs a written-permission reference. VoucherFlow records who turned it on or off, and when.</div></div><div>
+   <div class="gate" style="border-left-color:${o.enabled?"var(--ok)":"var(--diff)"}"><b>Automated portal session: ${o.enabled?"ON":"OFF"}</b>${o.enabled?` · turned on by ${esc(o.on_by)} on ${esc(o.on_at)} · permission ${esc(o.reference)}`:o.off_at?` · turned off by ${esc(o.off_by)} on ${esc(o.off_at)}${o.reference?` · last permission ${esc(o.reference)}`:""}`:""}${o.blocked_until?`<br>Portal refused the last session. No new sign-in before ${esc(o.blocked_until)}.`:""}</div>
+   <p style="font-size:12px;margin:10px 0">${esc(R.notice)} <a href="${esc(R.terms_url)}" target="_blank" rel="noopener">${esc(R.terms_url)}</a></p>
+   <div class="acts"><button class="btn${o.enabled?"":" pri"}" id="ofs">${o.enabled?"Turn off":"Turn on…"}</button></div></div></section>
+  <section class="sec"><div><h2>Data route for this client</h2><div class="lead">${open?`Manual download is the default. The route is kept in the client's workspace.`:`Open a client in C1 to choose its route.`}</div></div><div>
+   ${open?`<div class="seg" id="rseg">${R.routes.map(k=>`<button data-r="${k}" aria-pressed="${k===rt}"${k==="browser"&&!o.enabled?` disabled title="The office switch is off"`:""}>${RL[k]}</button>`).join("")}</div>
+   ${R.refusal?`<div class="gate" style="margin-top:10px">${esc(R.refusal)}</div>`:""}
+   <div id="rbody" style="margin-top:12px"></div>`:""}</div></section>
+  <section class="sec"><div><h2>Source of imported files</h2><div class="lead">Each import batch keeps its source. R6 shows it per file.</div></div><div class="box">${(R.sources||[]).length?(R.sources).map(x=>`${esc({manual:"Manual",gsp_api:"GSP API",portal_auto:"Automated session"}[x.via]||x.via)} · ${esc(x.kind)}: ${x.n}`).join("<br>"):"No files imported yet."}</div></section>
   <section class="sec"><div><h2>GSTIN checks</h2></div><div class="box">VoucherFlow tests the GSTIN check digit offline on import and before posting. It does not look up GSTINs on the portal.</div></section></div>`;
+  $("#ofs").onclick=async()=>{
+    if(o.enabled){if(await run(()=>api("/api/route/office",{on:false}),"Office switch turned off"))go("S1");return;}
+    for(;;){const p=dlg("Turn on the automated portal session",`<p>${esc(R.notice)}</p><p><a href="${esc(R.terms_url)}" target="_blank" rel="noopener">${esc(R.terms_url)}</a></p>
+      <label style="display:flex;gap:8px;align-items:flex-start;margin:10px 0"><input type="checkbox" id="ofa" data-f="ack" value="" style="width:auto;margin-top:3px"> I have read the terms and conditions. The office has written permission for automated access to the portal.</label>
+      <div class="f"><label>Written-permission reference</label><input data-f="ref" value="${esc(o.reference||"")}" placeholder="for example: letter number and date"></div>`,[["Cancel",null],["Turn on","on",1]]);
+      $("#ofa").onchange=e=>{e.target.value=e.target.checked?"1":"";};const x=await p;
+      if(!x)return;
+      try{await api("/api/route/office",{on:true,ack:x.form.ack==="1",reference:x.form.ref});toast("Office switch turned on");go("S1");return;}catch(e){toast(e.message,1);}}
+  };
+  if(!open)return;
+  v.querySelectorAll("#rseg button").forEach(b=>b.onclick=async()=>{const r=b.dataset.r;if(r===rt)return;
+    if(r==="api"){const x=await dlg("GSP API route",`<p>Record the date up to which the client allows API access on the portal (from today, at most ${R.max_api_days} days).</p><div class="f"><label>API access allowed up to</label><input type="date" data-f="d" value="${esc(R.api_until||"")}"></div>`,[["Cancel",null],["Save","ok",1]]);
+      if(!x)return;if(await run(()=>api("/api/route/client",{route:"api",api_until:x.form.d}),"Route: GSP API"))go("S1");return;}
+    if(await run(()=>api("/api/route/client",{route:r}),"Route: "+RL[r]))go("S1");});
+  const rb=$("#rbody");
+  if(rt==="manual")rb.innerHTML=`<ol style="font-size:12.5px;line-height:1.8;margin:0;padding-left:18px"><li>Sign in at the GST portal in your own browser.</li><li>Returns dashboard → GSTR-2B → Download JSON (or GSTR-1 → Download JSON).</li><li>Drop the file in C2. VoucherFlow reads the period and stores the file hash.</li></ol>`;
+  else if(rt==="api")rb.innerHTML=`<div class="box">API access recorded up to <b>${esc(dmy(R.api_until))||"(not set)"}</b>. This build has no GSP adapter. Until one is added, download the files by hand and import them in C2.</div>`;
+  else{
+    const M=fyM();
+    rb.innerHTML=`<div class="form">
+      <div class="f"><label>Portal user name (client's)</label><input id="pu" value="${esc(R.portal_user||"")}" autocomplete="off"></div>
+      <div class="f"><label>Password</label><input id="pp" type="password" autocomplete="off" placeholder="used for this session only, not stored"></div>
+      <div class="f full"><label>Returns</label><div><label style="margin-right:16px"><input type="checkbox" id="r2b" checked style="width:auto"> GSTR-2B</label><label><input type="checkbox" id="r1" style="width:auto"> GSTR-1</label></div></div>
+      <div class="f full"><label>Months (FY ${esc((S.meta&&S.meta.fy)||"")})</label><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${M.map(m=>`<label style="white-space:nowrap"><input type="checkbox" class="pm" value="${m}" style="width:auto"> ${mName(m)}</label>`).join("")}</div></div>
+      <div class="f full row"><button class="btn pri" id="pgo">Start portal session</button><button class="btn" id="pchk">Check portal access</button>${(R.waiting||[]).length?`<button class="btn" id="pcol">Import downloaded files (${R.waiting.length})</button>`:""}</div></div>
+      <p style="font-size:12px;color:var(--ink2);margin-top:8px">A Chrome or Edge window opens with a fresh profile and closes at the end. You type the captcha (and an OTP if the portal asks) in VoucherFlow. VoucherFlow does not read or solve captchas. Downloaded files wait in the portal inbox until you import them.</p>`;
+    $("#pgo").onclick=()=>portalRun({user:$("#pu").value,password:$("#pp").value,returns:[...($("#r2b").checked?["GSTR2B"]:[]),...($("#r1").checked?["GSTR1"]:[])],months:[...v.querySelectorAll(".pm:checked")].map(x=>x.value)});
+    $("#pchk").onclick=()=>portalRun({mode:"check"});
+    if($("#pcol"))$("#pcol").onclick=portalCollect;
+  }
 };
+async function portalCollect(){const r=await run(()=>api("/api/portal/collect",{}));if(!r)return;
+  const L=r.imported.map(x=>`<li>${esc(x.file)}: ${x.error?esc(x.error):x.result.duplicate?"already imported earlier":`batch #${x.result.batch} · ${esc(x.result.kind)} · ${x.result.rows} rows`}</li>`).join("");
+  await dlg("Downloaded files imported",L?`<ul>${L}</ul><p>Each batch is marked 'Automated session' in R6.</p>`:"<p>No files were waiting.</p>");await refresh();go("S1");}
+async function portalRun(body){
+  if(!await run(()=>api("/api/portal/start",body)))return;
+  const w=document.createElement("div");w.className="scrim";
+  w.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-label="Portal session"><h3>Portal session</h3><div class="in"><p id="pst" style="font-weight:600"></p><div id="pask"></div><pre id="plog" style="max-height:180px;overflow:auto;font-size:11px;background:var(--surface);border:1px solid var(--line);padding:6px;white-space:pre-wrap"></pre></div><div class="ft"><button class="btn" id="pstop">Stop</button></div></div>`;
+  document.body.appendChild(w);let asked="",fin=false;
+  const STL={starting:"Starting",opening:"Opening the portal",waiting_captcha:"Waiting for you: captcha",waiting_otp:"Waiting for you: OTP",signing_in:"Signing in",signed_in:"Signed in",navigating:"Working on the portal",downloading:"Downloading",done:"Finished",failed:"Stopped with a problem",blocked:"Refused by the portal",stopped:"Stopped"};
+  w.querySelector("#pstop").onclick=async()=>{if(fin){w.remove();go("S1");return;}await run(()=>api("/api/portal/stop",{}),"Stopping the session");};
+  while(document.body.contains(w)){
+    let R;try{R=(await api("/api/portal/session")).session;}catch(e){break;}
+    w.querySelector("#pst").textContent=`${STL[R.state]||R.state}${R.message?": "+R.message:""}`;
+    w.querySelector("#plog").textContent=(R.log||[]).join("\n");
+    const key=R.state+(R.captcha||"").slice(-24);
+    if((R.state==="waiting_captcha"||R.state==="waiting_otp")&&asked!==key){asked=key;
+      w.querySelector("#pask").innerHTML=`${R.captcha&&R.state==="waiting_captcha"?`<img alt="Captcha from the portal" src="data:image/png;base64,${R.captcha}" style="display:block;margin:6px 0;border:1px solid var(--line);image-rendering:pixelated;min-width:180px">`:""}
+        <div class="row" style="display:flex;gap:6px"><input id="pans" autocomplete="off" placeholder="${R.state==="waiting_otp"?"OTP":"characters in the picture"}" style="max-width:220px"><button class="btn pri" id="psend">Send</button></div>`;
+      const send=async()=>{const t=w.querySelector("#pans").value;if(await run(()=>api("/api/portal/answer",{text:t}))){w.querySelector("#pask").innerHTML="";}};
+      w.querySelector("#psend").onclick=send;w.querySelector("#pans").onkeydown=e=>{if(e.key==="Enter")send();};w.querySelector("#pans").focus();}
+    if(!R.state.startsWith("waiting"))w.querySelector("#pask").innerHTML="";
+    if(["done","failed","blocked","stopped"].includes(R.state)){fin=true;w.querySelector("#pstop").textContent="Close";
+      if(R.state==="done"&&(R.files||[]).length&&!w.querySelector("#pimp")){const b=document.createElement("button");b.className="btn pri";b.id="pimp";b.textContent="Import downloaded files";b.onclick=()=>{w.remove();portalCollect();};w.querySelector(".ft").appendChild(b);}
+      break;}
+    await new Promise(r=>setTimeout(r,700));
+  }
+}
 SCREENS.S2=async v=>{
   v.className="main page";const m=S.meta;
   v.innerHTML=head("S2","Tally connection","TallyPrime's HTTP server on this PC or the office network")+`<div class="pagebody">

@@ -4,7 +4,7 @@ Status date: 16-12-2026. Branch `claude/stoic-sagan-4bo00z`. Measured against th
 
 ## 1. Answer first
 
-All four modules work end to end at their core: import, check, post and report. Of 58 plan items, **53 are built, 5 are partial and 0 are not started**. Version 0.4.0 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.
+All four modules work end to end at their core: import, check, post and report. Of 59 plan items, **54 are built, 5 are partial and 0 are not started**. Version 0.4.0 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.
 
 Two facts limit what 0.4.0 proves:
 
@@ -16,13 +16,13 @@ Two facts limit what 0.4.0 proves:
 | Area | Built | Partial | Not started |
 |---|---:|---:|---:|
 | Platform and security | 10 | 3 | 0 |
-| M1 · Import JSON and registers to Tally | 11 | 1 | 0 |
+| M1 · Import JSON and registers to Tally | 12 | 1 | 0 |
 | M2 · GSTR-2B reconciliation | 5 | 0 | 0 |
 | M3 · GSTR-1 and GSTR-3B working papers | 7 | 0 | 0 |
 | M4 · Bank statement analyser | 9 | 0 | 0 |
 | Self-learning and AI | 6 | 0 | 0 |
 | Reports, help and tests | 5 | 1 | 0 |
-| **Total** | **53** | **5** | **0** |
+| **Total** | **54** | **5** | **0** |
 
 ## 3. Item status
 
@@ -51,6 +51,7 @@ Two facts limit what 0.4.0 proves:
 | Sales and purchase registers: CSV, XLS, XLSX, with rate-line merge | Built | HSN, quantity and UQC columns read |
 | GSTR-1 JSON sections b2b, cdnr, b2cs | Built |  |
 | GSTR-1 JSON sections b2cl, exp, at/atadj, hsn, doc_issue; GSTR-1A | Built | New in 0.3.0, with amendment sections |
+| Data route per client (manual / GSP API / automated portal session), office switch off by default | Built | S1; ARW model. Switch needs terms confirmation and a written-permission reference; who and when recorded. Live portal walk untested: your first run |
 | Voucher builder for invoices and notes, with pre-post checks | Built | Lock date, paired rows and unconfirmed suggestions now blocked |
 | Post to TallyPrime: one voucher per request, idempotency key, duplicate refusal, unknown result, outbox fallback | Built |  |
 | UTF-16 request option and strict office-network host check | Built |  |
@@ -133,7 +134,7 @@ Two facts limit what 0.4.0 proves:
 
 | Version | Focus | Scope |
 |---|---|---|
-| 0.4.x | Your live test | Run the Tauri build on Windows with live data and a TallyPrime company. Keep the recovery key. Fix what your Notepad feedback lists. |
+| 0.4.x | Your live test | Run the Tauri build on Windows with live data and a TallyPrime company. Keep the recovery key. First live walk of the automated portal session (edit portal_recipe.json if a page differs). Fix what your Notepad feedback lists. |
 | 0.5 | Release hygiene | Code signing with the firm's certificate; updater once a release host is chosen; automatic inbox watching if wanted. |
 | 1.0 | Release | Roles by Windows login; reviewer sign-off on two anonymised client periods. |
 

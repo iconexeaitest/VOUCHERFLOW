@@ -6,7 +6,7 @@ import io, json, os, socket, sqlite3, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "target", "release", "voucherflow")
-APP, TALLY, SVC, HOLE = 18777, 19000, 19100, 19009
+APP, TALLY, SVC, HOLE, PORTAL = 18777, 19000, 19100, 19009, 19200
 TOKEN = "t3st"
 RESULTS = []
 WORK = ""
@@ -59,9 +59,12 @@ def main():
     global WORK
     work = WORK = tempfile.mkdtemp(prefix="vf_fakes_")
     procs = [subprocess.Popen([sys.executable, os.path.join(HERE, "faketally.py"), str(TALLY), "ok"], cwd=work),
-             subprocess.Popen([sys.executable, os.path.join(HERE, "fakeservices.py"), str(SVC)], cwd=work)]
+             subprocess.Popen([sys.executable, os.path.join(HERE, "fakeservices.py"), str(SVC)], cwd=work),
+             subprocess.Popen([sys.executable, os.path.join(HERE, "fakeportal.py"), str(PORTAL), os.path.join(HERE, "..", "samples", "gstr2b_042026.json")], cwd=work)]
     threading.Thread(target=blackhole, daemon=True).start()
-    env = dict(os.environ, VF_DATA=data, VF_PORT=str(APP), VF_TOKEN=TOKEN, VF_NO_BROWSER="1")
+    env = dict(os.environ, VF_DATA=data, VF_PORT=str(APP), VF_TOKEN=TOKEN, VF_NO_BROWSER="1",
+               VF_BROWSER=os.environ.get("VF_BROWSER", "/opt/pw-browsers/chromium-1243/chrome-linux64/chrome"),
+               VF_BROWSER_ARGS="--headless=new --no-sandbox --disable-gpu")
     procs.append(subprocess.Popen([BIN], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
     time.sleep(1.5)
     try:
@@ -285,12 +288,59 @@ def run(data):
     o = call("/api/client/open", {"file": "legacy.vfw"})
     check(o.get("file") == "legacy.vfw" and open(old, "rb").read(16) != b"SQLite format 3\x00", "an older plain workspace is encrypted when opened", o)
     call("/api/client/open", {"file": ws})
+    portal_checks(data)
     v = call("/api/audit/verify")
     check(v.get("ok"), "audit chain intact", v)
     import sqlcipher3
     con = sqlcipher3.connect(wsp); con.execute(f"PRAGMA key = \"x'{key}'\""); con.execute("UPDATE audit SET detail=detail||' x' WHERE id=5"); con.commit(); con.close()
     v = call("/api/audit/verify")
     check(not v.get("ok") and v.get("broken_at") == 5, "tampering with the audit trail is detected", v)
+
+def portal_checks(data):
+    """Data route: manual by default; the office switch gates the automated portal session."""
+    r = call("/api/route")
+    check(r.get("route") == "manual" and not r["office"]["enabled"], "data route is manual and the office switch is off by default", r)
+    x = call("/api/route/client", {"route": "browser"})
+    check("off for this office" in x.get("error", ""), "automated route refused while the office switch is off", x)
+    x = call("/api/route/office", {"on": True, "reference": "Letter 12/2026 dated 01-12-2026"})
+    check("terms" in x.get("error", ""), "switch-on refused without the terms confirmation", x)
+    x = call("/api/route/office", {"on": True, "ack": True, "reference": "short"})
+    check("reference" in x.get("error", ""), "switch-on refused without a written-permission reference", x)
+    x = call("/api/route/client", {"route": "api", "api_until": "2099-01-01"})
+    check("30 days" in x.get("error", ""), "API access date beyond 30 days refused", x)
+    x = call("/api/portal/start", {"user": "u", "password": "p", "months": ["2026-04"], "returns": ["GSTR2B"]})
+    check("not 'Automated portal session'" in x.get("error", ""), "portal session refused on the manual route", x)
+    x = call("/api/route/office", {"on": True, "ack": True, "reference": "Letter 12/2026 dated 01-12-2026"})
+    check(x.get("office", {}).get("enabled") and x["office"]["on_by"], "office switch turned on with who and when recorded", x.get("office"))
+    x = call("/api/route/client", {"route": "browser"})
+    check(x.get("route") == "browser", "client route set to the automated portal session", x)
+    json.dump({"base": f"http://127.0.0.1:{PORTAL}", "dashboard_url": f"http://127.0.0.1:{PORTAL}/returns/auth/dashboard", "pace_seconds": 0},
+              open(os.path.join(data, "portal_recipe.json"), "w"))
+    x = call("/api/portal/start", {"user": "kaveri_demo", "password": "not-a-real-password", "months": ["2026-04"], "returns": ["GSTR2B", "GSTR1"]})
+    check("error" not in x, "portal session started (stand-in portal, headless browser)", x)
+    st, answered, t0 = {}, False, time.time()
+    while time.time() - t0 < 150:
+        st = call("/api/portal/session")["session"]
+        if st["state"] == "waiting_captcha" and not answered:
+            check(len(st.get("captcha", "")) > 100, "captcha picture shown to the operator")
+            call("/api/portal/answer", {"text": "7Q4K2"}); answered = True
+        if st["state"] in ("done", "failed", "blocked", "stopped"):
+            break
+        time.sleep(0.5)
+    check(st["state"] == "done" and len(st.get("files", [])) == 1 and "GSTR1 2026-04" in st.get("message", ""), "session signed in, downloaded GSTR-2B and left GSTR-1 for later", st)
+    r9 = json.dumps(sheets("R9")); check("portal.session" in r9 and "not-a-real-password" not in r9, "the portal password is not in the audit trail")
+    c = call("/api/portal/collect", {})
+    got = [i for i in c.get("imported", []) if i.get("result", {}).get("batch")]
+    check(len(got) == 1 and got[0]["result"]["kind"] == "gstr2b", "downloaded GSTR-2B imported through the normal path", c)
+    r = call("/api/route")
+    check(any(s["via"] == "portal_auto" for s in r.get("sources", [])) and not r.get("waiting"), "import batch records source portal_auto", r.get("sources"))
+    r6 = sheets("R6")
+    check(r6 and "Source" in json.dumps(r6[0]) and "portal_auto" in json.dumps(r6[0]), "R6 shows the source of each import")
+    x = call("/api/route/office", {"on": False})
+    check(not x["office"]["enabled"] and x["office"]["reference"], "office switch turned off; the permission reference is kept", x.get("office"))
+    x = call("/api/portal/start", {"user": "u", "password": "p", "months": ["2026-04"], "returns": ["GSTR2B"]})
+    check("off for this office" in x.get("error", ""), "portal session refused once the office switch is off", x)
+    call("/api/route/client", {"route": "manual"})
 
 if __name__ == "__main__":
     main()

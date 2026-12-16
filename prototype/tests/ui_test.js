@@ -42,6 +42,21 @@ const SHOTS = process.argv[2] || '';
     else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_B1_split.png` });
     const cancel = await p.$('.dlg .ft button'); if (cancel) await cancel.click();
   }
+  // S1: office switch on (terms + reference), route to the automated session, then off again.
+  await p.click('.ri[data-go="S1"]'); await p.waitForTimeout(500);
+  if (!(await p.$('#rseg button[data-r="browser"][disabled]'))) errs.push('S1: automated route should be disabled while the switch is off');
+  await p.click('#ofs'); await p.waitForTimeout(300);
+  if (!(await p.$('.dlg #ofa'))) errs.push('S1: switch dialog did not open');
+  else {
+    await p.check('.dlg #ofa'); await p.fill('.dlg [data-f="ref"]', 'Letter 12/2026 dated 01-12-2026');
+    await p.click('.dlg .ft button.pri'); await p.waitForTimeout(700);
+    await p.click('#rseg button[data-r="browser"]'); await p.waitForTimeout(700);
+    if (!(await p.$('#pgo'))) errs.push('S1: portal session form not shown for the automated route');
+    else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_S1_portal.png` });
+    await p.click('#rseg button[data-r="manual"]'); await p.waitForTimeout(600);
+    await p.click('#ofs'); await p.waitForTimeout(600);
+    if (!(await p.$('#rseg button[data-r="browser"][disabled]'))) errs.push('S1: switch did not turn off');
+  }
   await b.close();
   console.log(`${ok}/${ids.length} screens rendered; ${errs.length} problem(s)`);
   errs.forEach(e => console.log('  ' + e));

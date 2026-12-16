@@ -20,6 +20,7 @@ AREAS = [
   ("Sales and purchase registers: CSV, XLS, XLSX, with rate-line merge", B, "HSN, quantity and UQC columns read"),
   ("GSTR-1 JSON sections b2b, cdnr, b2cs", B, ""),
   ("GSTR-1 JSON sections b2cl, exp, at/atadj, hsn, doc_issue; GSTR-1A", B, "New in 0.3.0, with amendment sections"),
+  ("Data route per client (manual / GSP API / automated portal session), office switch off by default", B, "S1; ARW model. Switch needs terms confirmation and a written-permission reference; who and when recorded. Live portal walk untested: your first run"),
   ("Voucher builder for invoices and notes, with pre-post checks", B, "Lock date, paired rows and unconfirmed suggestions now blocked"),
   ("Post to TallyPrime: one voucher per request, idempotency key, duplicate refusal, unknown result, outbox fallback", B, ""),
   ("UTF-16 request option and strict office-network host check", B, ""),
@@ -75,7 +76,7 @@ AREAS = [
  ]),
 ]
 NEXT = [
- ("0.4.x", "Your live test", "Run the Tauri build on Windows with live data and a TallyPrime company. Keep the recovery key. Fix what your Notepad feedback lists."),
+ ("0.4.x", "Your live test", "Run the Tauri build on Windows with live data and a TallyPrime company. Keep the recovery key. First live walk of the automated portal session (edit portal_recipe.json if a page differs). Fix what your Notepad feedback lists."),
  ("0.5", "Release hygiene", "Code signing with the firm's certificate; updater once a release host is chosen; automatic inbox watching if wanted."),
  ("1.0", "Release", "Roles by Windows login; reviewer sign-off on two anonymised client periods."),
 ]

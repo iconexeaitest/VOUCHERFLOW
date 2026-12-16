@@ -15,6 +15,7 @@ mod ocr;
 mod parse;
 mod pdf;
 mod pdfbank;
+mod portal;
 mod recon;
 mod report;
 mod split;
@@ -984,13 +985,13 @@ fn report(app: &App, id: &str) -> Result<Vec<Sheet>, String> {
             vec![sh("Queries", "R5 Query register", &[("Q#", 6.0), ("Raised", 18.0), ("By", 12.0), ("From", 7.0), ("Ref", 7.0), ("Txn date", 11.0), ("Amount", 15.0), ("Query", 70.0), ("Status", 9.0), ("Client reply", 40.0)], rows.iter().map(|r| vec![Cell::N(i(r, "id")), tx(r, "ts"), tx(r, "actor"), tx(r, "source"), Cell::N(i(r, "ref_id")), tx(r, "txn_date"), mx(r, "amount"), tx(r, "text"), tx(r, "status"), tx(r, "reply")]).collect(), vec![6])]
         }
         "R6" => {
-            let rows = qj(c, "SELECT b.id,b.ts,b.actor,b.kind,COALESCE(b.account,'') account,b.file_name,b.sha256,b.rows_read,b.rows_skipped,COALESCE(b.notes,'') notes,
+            let rows = qj(c, "SELECT b.id,b.ts,b.actor,b.kind,COALESCE(b.via,'manual') via,COALESCE(b.account,'') account,b.file_name,b.sha256,b.rows_read,b.rows_skipped,COALESCE(b.notes,'') notes,
                 (SELECT COUNT(*) FROM doc d WHERE d.batch_id=b.id AND d.status IN ('posted','confirmed_posted')) + (SELECT COUNT(*) FROM bank k WHERE k.batch_id=b.id AND k.status IN ('posted','confirmed_posted')) posted,
                 (SELECT COUNT(*) FROM doc d WHERE d.batch_id=b.id AND d.status='exported') + (SELECT COUNT(*) FROM bank k WHERE k.batch_id=b.id AND k.status='exported') exported,
                 (SELECT COALESCE(SUM(debit),0) FROM bank k WHERE k.batch_id=b.id) dr, (SELECT COALESCE(SUM(credit),0) FROM bank k WHERE k.batch_id=b.id) cr,
                 (SELECT COALESCE(SUM(total),0) FROM doc d WHERE d.batch_id=b.id) val
                 FROM import_batch b ORDER BY b.id", &[])?;
-            vec![sh("Imports", "R6 Import register: every file brought into VoucherFlow", &[("Batch", 7.0), ("Imported at", 18.0), ("By", 12.0), ("Kind", 9.0), ("Bank account", 18.0), ("File", 34.0), ("SHA-256 of file", 66.0), ("Rows read", 9.0), ("Rows skipped", 9.0), ("Doc value", 16.0), ("Withdrawals", 16.0), ("Deposits", 16.0), ("Posted", 8.0), ("Exported", 9.0), ("Checks and notes", 60.0)], rows.iter().map(|r| vec![Cell::N(i(r, "id")), tx(r, "ts"), tx(r, "actor"), tx(r, "kind"), tx(r, "account"), tx(r, "file_name"), tx(r, "sha256"), Cell::N(i(r, "rows_read")), Cell::N(i(r, "rows_skipped")), mx(r, "val"), mx(r, "dr"), mx(r, "cr"), Cell::N(i(r, "posted")), Cell::N(i(r, "exported")), tx(r, "notes")]).collect(), vec![9, 10, 11])]
+            vec![sh("Imports", "R6 Import register: every file brought into VoucherFlow", &[("Batch", 7.0), ("Imported at", 18.0), ("By", 12.0), ("Kind", 9.0), ("Source", 12.0), ("Bank account", 18.0), ("File", 34.0), ("SHA-256 of file", 66.0), ("Rows read", 9.0), ("Rows skipped", 9.0), ("Doc value", 16.0), ("Withdrawals", 16.0), ("Deposits", 16.0), ("Posted", 8.0), ("Exported", 9.0), ("Checks and notes", 60.0)], rows.iter().map(|r| vec![Cell::N(i(r, "id")), tx(r, "ts"), tx(r, "actor"), tx(r, "kind"), tx(r, "via"), tx(r, "account"), tx(r, "file_name"), tx(r, "sha256"), Cell::N(i(r, "rows_read")), Cell::N(i(r, "rows_skipped")), mx(r, "val"), mx(r, "dr"), mx(r, "cr"), Cell::N(i(r, "posted")), Cell::N(i(r, "exported")), tx(r, "notes")]).collect(), vec![10, 11, 12])]
         }
         "R7" => {
             let rows = qj(c, "SELECT * FROM posting ORDER BY id", &[])?;
@@ -1694,6 +1695,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             });
             ok(json!({}))
         }
+        _ if path.starts_with("/api/route") || path.starts_with("/api/portal/") => portal::route(app, method, path, body),
         _ => v3::route(app, method, path, q, body),
     }
 }
