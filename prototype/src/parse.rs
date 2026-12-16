@@ -87,11 +87,11 @@ pub fn date(s: &str) -> Option<String> {
     if t.is_empty() {
         return None;
     }
-    let t = t.split(|c| c == ' ' || c == 'T').next().unwrap_or(t);
+    let t = t.split([' ', 'T']).next().unwrap_or(t);
     if let Ok(f) = t.parse::<f64>() {
         return excel_serial(f);
     }
-    let parts: Vec<&str> = t.split(|c| c == '-' || c == '/' || c == '.').collect();
+    let parts: Vec<&str> = t.split(['-', '/', '.']).collect();
     if parts.len() != 3 {
         return None;
     }
@@ -145,11 +145,8 @@ pub fn inv_norm(s: &str) -> String {
 
 pub fn pan_of(gstin: &str) -> String {
     let g = gstin.trim().to_uppercase();
-    if g.len() >= 12 {
-        g[2..12].to_string()
-    } else {
-        String::new()
-    }
+    // get() instead of slicing: a non-ASCII cell must not panic the import
+    g.get(2..12).map(str::to_string).unwrap_or_default()
 }
 
 /// GSTIN check digit (mod-36 checksum). True when the 15th character is right.
@@ -210,7 +207,7 @@ pub fn read_table(name: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>, String> 
     let text = String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}').to_string();
     // Title lines above the table carry no delimiters, so judge by the busiest of the first 20 lines.
     let sample: Vec<&str> = text.lines().take(20).collect();
-    let delim = [b',', b';', b'\t', b'|'].into_iter().rev().max_by_key(|d| sample.iter().map(|l| l.matches(*d as char).count()).max().unwrap_or(0)).unwrap_or(b',');
+    let delim = b",;\t|".iter().copied().rev().max_by_key(|d| sample.iter().map(|l| l.matches(*d as char).count()).max().unwrap_or(0)).unwrap_or(b',');
     let mut rdr = csv::ReaderBuilder::new().delimiter(delim).has_headers(false).flexible(true).from_reader(text.as_bytes());
     let mut out = vec![];
     for rec in rdr.records() {
@@ -276,6 +273,8 @@ pub struct BankRead {
     pub skipped: Vec<String>,
     pub balance_breaks: Vec<usize>,
     pub has_balance: bool,
+    /// Reading withdrawals as deposits (and the reverse) leaves fewer than half the balance breaks.
+    pub looks_swapped: bool,
 }
 
 pub const BANK_FIELDS: &[(&str, &[&str], bool)] = &[
@@ -287,7 +286,7 @@ pub const BANK_FIELDS: &[(&str, &[&str], bool)] = &[
     ("balance", &["closingbalance", "balance", "balanceinr", "runningbalance", "balanceamt", "availablebalance"], false),
 ];
 
-pub fn read_bank(name: &str, bytes: &[u8]) -> Result<BankRead, String> {
+pub fn read_bank(name: &str, bytes: &[u8], swap: bool) -> Result<BankRead, String> {
     let rows = read_table(name, bytes)?;
     let (hi, map) = find_header(&rows, BANK_FIELDS).ok_or("No header row with date, narration, withdrawal/debit and deposit/credit columns was found in the first 40 rows")?;
     let get = |r: &Vec<String>, f: &str| map.get(f).and_then(|i| r.get(*i)).cloned().unwrap_or_default();
@@ -304,8 +303,11 @@ pub fn read_bank(name: &str, bytes: &[u8]) -> Result<BankRead, String> {
             }
             continue;
         };
-        let debit = amt(&get(r, "debit")).unwrap_or(0).abs();
-        let credit = amt(&get(r, "credit")).unwrap_or(0).abs();
+        let mut debit = amt(&get(r, "debit")).unwrap_or(0).abs();
+        let mut credit = amt(&get(r, "credit")).unwrap_or(0).abs();
+        if swap {
+            std::mem::swap(&mut debit, &mut credit);
+        }
         if debit == 0 && credit == 0 {
             skipped.push(format!("row {}: no amount", i + 1));
             continue;
@@ -321,17 +323,23 @@ pub fn read_bank(name: &str, bytes: &[u8]) -> Result<BankRead, String> {
         });
     }
     // balance continuity: previous balance + credit - debit = this balance (tolerance 1 paisa)
-    let mut breaks = vec![];
     let has_balance = out.iter().all(|r| r.balance.is_some()) && !out.is_empty();
-    if has_balance {
-        for w in out.windows(2) {
-            let (a, b) = (&w[0], &w[1]);
-            if (a.balance.unwrap() + b.credit - b.debit - b.balance.unwrap()).abs() > 1 {
-                breaks.push(b.src_row);
+    let breaks_of = |flip: bool| -> Vec<usize> {
+        let mut v = vec![];
+        if has_balance {
+            for w in out.windows(2) {
+                let (a, b) = (&w[0], &w[1]);
+                let (dr, cr) = if flip { (b.credit, b.debit) } else { (b.debit, b.credit) };
+                if (a.balance.unwrap_or(0) + cr - dr - b.balance.unwrap_or(0)).abs() > 1 {
+                    v.push(b.src_row);
+                }
             }
         }
-    }
-    Ok(BankRead { rows: out, skipped, balance_breaks: breaks, has_balance })
+        v
+    };
+    let breaks = breaks_of(false);
+    let looks_swapped = !breaks.is_empty() && breaks_of(true).len() * 2 < breaks.len();
+    Ok(BankRead { rows: out, skipped, balance_breaks: breaks, has_balance, looks_swapped })
 }
 
 // ---------------------------------------------------------------- sales / purchase registers
@@ -656,5 +664,20 @@ mod tests {
     fn gstin_checksum() {
         assert!(gstin_ok("27AAPFU0939F1ZV"));
         assert!(!gstin_ok("27AAPFU0939F1ZA"));
+    }
+    #[test]
+    fn swapped_bank_columns_detected() {
+        // headings say Withdrawal then Deposit, but the figures are the other way round
+        let t = "Date,Narration,Withdrawal,Deposit,Balance\n01-04-2026,Open,0,1000,11000\n02-04-2026,NEFT IN,500,0,11500\n03-04-2026,RENT,0,300,11200\n04-04-2026,UPI IN,200,0,11400\n";
+        let r = read_bank("b.csv", t.as_bytes(), false).unwrap();
+        assert!(r.looks_swapped);
+        let r = read_bank("b.csv", t.as_bytes(), true).unwrap();
+        assert!(!r.looks_swapped && r.balance_breaks.is_empty());
+        assert_eq!(r.rows[1].credit, 50000);
+    }
+    #[test]
+    fn pan_of_non_ascii_does_not_panic() {
+        assert_eq!(pan_of("A\u{c0}AAAAAAAAAAAA"), "");
+        assert_eq!(pan_of("27AAPFU0939F1ZV"), "AAPFU0939F");
     }
 }

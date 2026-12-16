@@ -136,7 +136,6 @@ impl App {
         db::ensure_meta(&c).map_err(es)?;
         self.conn = Some(c);
         self.file = file.into();
-        db::meta_set(self.c()?, "preparer", &self.actor).map_err(es)?;
         self.audit("workspace.open", file)?;
         std::fs::write(self.dir.join("last_client"), file).ok();
         Ok(())
@@ -224,11 +223,19 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         return Ok(json!({"batch": bid, "kind": kind, "rows": c.query_row("SELECT rows_read FROM import_batch WHERE id=?1",[bid],|r|r.get::<_,i64>(0)).map_err(es)?, "skipped": skipped, "notes": notes}));
     }
 
-    let is_bank = kind == "bank" || (kind == "auto" && parse::read_bank(&name, body).is_ok());
+    let is_bank = kind == "bank" || (kind == "auto" && parse::read_bank(&name, body, false).is_ok());
     if is_bank {
         let account = q.get("account").cloned().filter(|a| !a.trim().is_empty()).unwrap_or_else(|| "Bank Account".into());
-        let br = parse::read_bank(&name, body)?;
+        let swap = q.get("swap").map(|x| x == "1").unwrap_or(false);
+        let br = parse::read_bank(&name, body, swap)?;
+        if br.looks_swapped && q.get("as_read").map(|x| x != "1").unwrap_or(true) {
+            let flipped = parse::read_bank(&name, body, true)?.balance_breaks.len();
+            return Ok(json!({"swapped": true, "message": format!("The running balance does not carry at {} row(s) as the file is read. With the withdrawal and deposit columns swapped, it does not carry at {flipped} row(s). The column headings are probably the wrong way round.", br.balance_breaks.len())}));
+        }
         skipped = br.skipped.clone();
+        if swap {
+            notes.push("Withdrawal and deposit columns swapped on import, as instructed".into());
+        }
         if !br.has_balance {
             notes.push("No running balance column: balance continuity not checked".into());
         } else if br.balance_breaks.is_empty() {
@@ -263,8 +270,9 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         }
         if dups > 0 {
             notes.push(format!("{dups} row(s) look like repeats of an earlier import"));
-            c.execute("UPDATE import_batch SET notes=?1 WHERE id=?2", params![notes.join("; "), bid]).map_err(es)?;
         }
+        notes.extend(anchor_balances(c, &account, bid, &br)?);
+        c.execute("UPDATE import_batch SET notes=?1 WHERE id=?2", params![notes.join("; "), bid]).map_err(es)?;
         app.audit("import", &format!("batch {bid} bank {account} {name} sha256 {sha} rows {}", br.rows.len()))?;
         return Ok(json!({"batch": bid, "kind": "bank", "rows": br.rows.len(), "skipped": skipped, "notes": notes}));
     }
@@ -293,6 +301,82 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
     let n: i64 = c.query_row("SELECT rows_read FROM import_batch WHERE id=?1", [bid], |r| r.get(0)).map_err(es)?;
     app.audit("import", &format!("batch {bid} {kind} {name} sha256 {sha} rows {n}"))?;
     Ok(json!({"batch": bid, "kind": kind, "rows": n, "skipped": skipped, "notes": notes}))
+}
+
+/// Opening balance anchors the first row of the first statement only: first balance - opening = first row's net movement.
+/// The stated closing balance follows the latest statement row unless a person entered it.
+fn anchor_balances(c: &Connection, account: &str, bid: i64, br: &parse::BankRead) -> Result<Vec<String>, String> {
+    let mut notes = vec![];
+    c.execute("INSERT OR IGNORE INTO bank_account(account, updated) VALUES(?1, ?2)", params![account, db::now()]).map_err(es)?;
+    let (opening, closing_src, closing_date): (Option<i64>, Option<String>, Option<String>) = c
+        .query_row("SELECT opening, closing_source, closing_date FROM bank_account WHERE account=?1", [account], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(es)?;
+    let earlier: i64 = c.query_row("SELECT COUNT(*) FROM bank WHERE account=?1 AND batch_id<>?2", params![account, bid], |r| r.get(0)).map_err(es)?;
+    let (Some(first), Some(last)) = (br.rows.first(), br.rows.last()) else { return Ok(notes) };
+    if earlier == 0 {
+        match (first.balance, opening) {
+            (Some(b), None) => {
+                let implied = b - first.credit + first.debit;
+                c.execute("UPDATE bank_account SET opening=?1, opening_date=?2, opening_source='first row of statement', updated=?3 WHERE account=?4", params![implied, first.date, db::now(), account]).map_err(es)?;
+                notes.push(format!("Opening balance {} taken from the first row; change it in B3 if the statement does not start the year", money(implied)));
+            }
+            (Some(b), Some(o)) => {
+                let implied = b - first.credit + first.debit;
+                if (implied - o).abs() > 1 {
+                    notes.push(format!("Opening balance entered ({}) does not agree with the first row ({}): difference {}", money(o), money(implied), money(implied - o)));
+                    c.execute("UPDATE bank SET flag=TRIM(COALESCE(flag,'')||CASE WHEN COALESCE(flag,'')='' THEN '' ELSE '; ' END||?1) WHERE batch_id=?2 AND src_row=?3", params![format!("Opening balance entered does not agree with this row by {}", money(implied - o)), bid, first.src_row as i64]).map_err(es)?;
+                } else {
+                    notes.push("Opening balance agrees with the first row".into());
+                }
+            }
+            (None, None) => notes.push("No running balance: enter the opening balance in B3".into()),
+            (None, Some(_)) => {}
+        }
+    }
+    if let Some(b) = last.balance {
+        let later = closing_date.as_deref().map(|d| last.date.as_str() >= d).unwrap_or(true);
+        if closing_src.as_deref() != Some("entered") && later {
+            c.execute("UPDATE bank_account SET closing=?1, closing_date=?2, closing_source='last row of statement', updated=?3 WHERE account=?4", params![b, last.date, db::now(), account]).map_err(es)?;
+        }
+    }
+    Ok(notes)
+}
+
+fn bank_accounts(c: &Connection) -> Result<Vec<Value>, String> {
+    qj(c, "WITH a AS (SELECT account FROM bank_account UNION SELECT DISTINCT account FROM bank)
+        SELECT a.account, x.opening, x.opening_date, x.opening_source, x.closing, x.closing_date, x.closing_source, COALESCE(x.note,'') note,
+          (SELECT COUNT(*) FROM bank b WHERE b.account=a.account) n,
+          (SELECT COALESCE(SUM(credit),0) FROM bank b WHERE b.account=a.account) receipts,
+          (SELECT COALESCE(SUM(debit),0) FROM bank b WHERE b.account=a.account) payments,
+          (SELECT balance - credit + debit FROM bank b WHERE b.account=a.account AND balance IS NOT NULL ORDER BY txn_date, batch_id, src_row LIMIT 1) implied,
+          (SELECT MIN(txn_date) FROM bank b WHERE b.account=a.account) f,
+          (SELECT MAX(txn_date) FROM bank b WHERE b.account=a.account) t
+        FROM a LEFT JOIN bank_account x ON x.account=a.account ORDER BY a.account", &[])
+}
+
+fn bank_account_set(app: &App, body: &Value) -> Result<Value, String> {
+    let c = app.c()?;
+    let account = s(body, "account");
+    if account.trim().is_empty() {
+        return Err("Give the bank ledger name".into());
+    }
+    let parse_amt = |k: &str| -> Result<Option<i64>, String> {
+        let t = s(body, k);
+        if t.trim().is_empty() { Ok(None) } else { parse::amt(&t).map(Some).ok_or(format!("'{t}' is not an amount")) }
+    };
+    let opening = parse_amt("opening")?.ok_or("Give the opening balance. Write 0 if the account opened during the year.")?;
+    let closing = parse_amt("closing")?;
+    let od = s(body, "opening_date");
+    let od = if od.trim().is_empty() { String::new() } else { parse::date(&od).ok_or(format!("'{od}' is not a date"))? };
+    let before = qj(c, "SELECT opening, closing FROM bank_account WHERE account=?1", &[&account])?;
+    c.execute("INSERT OR IGNORE INTO bank_account(account) VALUES(?1)", [&account]).map_err(es)?;
+    c.execute("UPDATE bank_account SET opening=?1, opening_date=NULLIF(?2,''), opening_source='entered', note=?3, updated=?4 WHERE account=?5", params![opening, od, s(body, "note"), db::now(), account]).map_err(es)?;
+    if let Some(cl) = closing {
+        c.execute("UPDATE bank_account SET closing=?1, closing_source='entered' WHERE account=?2", params![cl, account]).map_err(es)?;
+    }
+    let was = before.first().map(|b| format!("opening {} closing {}", money(i(b, "opening")), money(i(b, "closing")))).unwrap_or_else(|| "new".into());
+    app.audit("bank.balances", &format!("{account}: was {was}; now opening {}{}", money(opening), closing.map(|x| format!(" closing {}", money(x))).unwrap_or_default()))?;
+    Ok(json!({"message": "Saved"}))
 }
 
 fn insert_doc(c: &Connection, bid: i64, kind: &str, d: &parse::Doc) -> Result<(), String> {
@@ -328,11 +412,45 @@ fn load_rules(c: &Connection) -> Result<(Vec<classify::Rule>, Memory, bool), Str
     Ok((rules, memory, lib))
 }
 
+/// Learner health: an offline eval of the bank classifier, run on this PC with no AI call.
+/// Golden set = rows a person classified (basis 'User'). Rules and library are scored out of sample;
+/// memory is built from those same corrections, so its score is in-sample and shown apart.
+fn learner_eval(c: &Connection) -> Result<Value, String> {
+    let (rules, memory, lib) = load_rules(c)?;
+    let cov = qj(c, "SELECT CASE WHEN basis LIKE 'Rule%' THEN 'Rule' WHEN basis LIKE 'Memory%' THEN 'Memory' ELSE basis END AS basis, COUNT(*) n, SUM(debit+credit) v FROM bank GROUP BY 1 ORDER BY n DESC", &[])?;
+    let gold = qj(c, "SELECT id, narr, debit, ledger FROM bank WHERE basis='User'", &[])?;
+    let score = |use_memory: bool| {
+        let (mut answered, mut correct, mut wrong) = (0i64, 0i64, vec![]);
+        for g in &gold {
+            let mem: &[(String, String, String, String, i64)] = if use_memory { &memory } else { &[] };
+            let h = classify::resolve(&s(g, "narr"), i(g, "debit") > 0, &rules, mem, lib);
+            if h.ledger == "Suspense" {
+                continue;
+            }
+            answered += 1;
+            if h.ledger.eq_ignore_ascii_case(&s(g, "ledger")) {
+                correct += 1;
+            } else if wrong.len() < 25 {
+                wrong.push(json!({"id": i(g, "id"), "narr": s(g, "narr"), "person": s(g, "ledger"), "machine": h.ledger, "basis": h.basis}));
+            }
+        }
+        json!({"golden": gold.len(), "answered": answered, "correct": correct, "wrong": wrong})
+    };
+    let per_rule = qj(c, "SELECT r.id, r.pattern, r.ledger, r.origin, r.active,
+          (SELECT COUNT(*) FROM bank b WHERE b.rule_id=r.id) hits,
+          (SELECT COUNT(*) FROM correction k WHERE k.from_basis='Rule '||r.id AND k.to_ledger<>k.from_ledger) overridden
+        FROM rule r ORDER BY overridden DESC, hits DESC", &[])?;
+    let conflicted = qj(c, "SELECT key, direction, COUNT(*) n, COUNT(DISTINCT to_ledger) ledgers, GROUP_CONCAT(DISTINCT to_ledger) list FROM correction GROUP BY key, direction HAVING n>=3 AND ledgers>1 ORDER BY n DESC LIMIT 20", &[])?;
+    let props = qj(c, "SELECT status, COUNT(*) n FROM proposal GROUP BY status", &[])?;
+    let corr: i64 = c.query_row("SELECT COUNT(*) FROM correction", [], |r| r.get(0)).map_err(es)?;
+    Ok(json!({"coverage": cov, "rules_only": score(false), "full": score(true), "per_rule": per_rule, "conflicted": conflicted, "proposals": props, "corrections": corr, "library": lib}))
+}
+
 fn reclassify(app: &App) -> Result<i64, String> {
     let c = app.c()?;
     let (rules, memory, lib) = load_rules(c)?;
     let rows: Vec<(i64, String, i64)> = {
-        let mut st = c.prepare("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','unknown') AND basis<>'User'").map_err(es)?;
+        let mut st = c.prepare("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown') AND basis<>'User'").map_err(es)?;
         let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(es)?.collect::<Result<Vec<_>, _>>().map_err(es)?;
         v
     };
@@ -346,10 +464,13 @@ fn reclassify(app: &App) -> Result<i64, String> {
 
 /// Learner: three or more corrections of the same kind of narration to the same ledger, and at
 /// least 80% agreement, become a proposal. A person approves it; nothing is learned silently.
+/// (to_ledger, vtype, correction id) seen for one counterparty key and direction
+type Seen = (String, String, i64);
+
 fn learn(c: &Connection) -> Result<i64, String> {
     let mut st = c.prepare("SELECT key,direction,to_ledger,vtype,COUNT(*) FROM correction WHERE key<>'' GROUP BY key,direction,to_ledger,vtype").map_err(es)?;
     let rows: Vec<(String, String, String, String, i64)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map_err(es)?.collect::<Result<Vec<_>, _>>().map_err(es)?;
-    let mut groups: HashMap<(String, String), Vec<(String, String, i64)>> = HashMap::new();
+    let mut groups: HashMap<(String, String), Vec<Seen>> = HashMap::new();
     for (k, d, l, v, n) in rows {
         groups.entry((k, d)).or_default().push((l, v, n));
     }
@@ -531,7 +652,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
         match target.as_str() {
             "tally" if !tally_down => {
                 let env = tally::envelope_vouchers(&company, &vxml);
-                match tally::post_raw(&host, &port, &env, 30) {
+                match tally::post_raw(&host, &port, &env, 30, db::meta_get(c, "tally_encoding") == "utf16") {
                     Ok(raw) => {
                         let r = tally::parse_resp(&raw);
                         let ok = (r.created + r.altered) >= 1 && r.errors == 0;
@@ -631,14 +752,13 @@ fn recon_decide(app: &App, body: &Value) -> Result<Value, String> {
     let action = s(body, "action");
     let line = qj(c, &format!("{RECON_SQL} WHERE r.id=?1"), &[&id])?.pop().ok_or("Line not found")?;
     let bucket = s(&line, "bucket");
-    let msg;
-    match action.as_str() {
+    let msg: String = match action.as_str() {
         "accept" => {
             if bucket != "PROPOSED" && bucket != "VALUE_DIFF" {
                 return Err("Only proposed matches and value differences are accepted".into());
             }
             c.execute("UPDATE recon SET state='accepted', bucket=CASE WHEN bucket='PROPOSED' THEN 'MATCHED' ELSE bucket END, remark=?1 WHERE id=?2", params![s(body, "remark"), id]).map_err(es)?;
-            msg = "Accepted".to_string();
+            "Accepted".to_string()
         }
         "reject" => {
             if bucket != "PROPOSED" {
@@ -646,7 +766,7 @@ fn recon_decide(app: &App, body: &Value) -> Result<Value, String> {
             }
             c.execute("UPDATE recon SET bucket='ONLY_BOOKS', right_id=NULL, state='open', flags='Proposal rejected; not in 2B', d_taxable=?1, d_tax=?2 WHERE id=?3", params![i(&line, "b_taxable"), i(&line, "b_tax"), id]).map_err(es)?;
             c.execute("INSERT INTO recon(run_ts,left_id,right_id,pass,bucket,flags,d_taxable,d_tax,state,remark) VALUES(?1,NULL,?2,'-','ONLY_2B','Proposal rejected; not in books',?3,?4,'open','')", params![s(&line, "run_ts"), i(&line, "p_id"), -i(&line, "p_taxable"), -i(&line, "p_tax")]).map_err(es)?;
-            msg = "Rejected; both sides now unmatched".into();
+            "Rejected; both sides now unmatched".into()
         }
         "add_to_books" => {
             if bucket != "ONLY_2B" {
@@ -678,7 +798,7 @@ fn recon_decide(app: &App, body: &Value) -> Result<Value, String> {
             insert_doc(c, bid, "purchase", &d)?;
             let nid = c.last_insert_rowid();
             c.execute("UPDATE recon SET state='added', left_id=?1, bucket='MATCHED', pass='Added from 2B', flags='Added to purchases; post it from P2', d_taxable=0, d_tax=0 WHERE id=?2", params![nid, id]).map_err(es)?;
-            msg = format!("Added to P2 as purchase #{nid}; post it from P2");
+            format!("Added to P2 as purchase #{nid}; post it from P2")
         }
         "query" => {
             let (dt, amt, txt) = if bucket == "ONLY_BOOKS" || s(&line, "p_no").is_empty() {
@@ -690,14 +810,14 @@ fn recon_decide(app: &App, body: &Value) -> Result<Value, String> {
             };
             c.execute("INSERT INTO query(ts,actor,source,ref_id,txn_date,amount,text) VALUES(?1,?2,'P3',?3,?4,?5,?6)", params![db::now(), app.actor, id, dt, amt, txt]).map_err(es)?;
             c.execute("UPDATE recon SET state='query' WHERE id=?1", [id]).map_err(es)?;
-            msg = "Added to the query register (Q1)".into();
+            "Added to the query register (Q1)".into()
         }
         "note" => {
             c.execute("UPDATE recon SET remark=?1 WHERE id=?2", params![s(body, "remark"), id]).map_err(es)?;
-            msg = "Remark saved".into();
+            "Remark saved".into()
         }
         _ => return Err("Unknown action".into()),
-    }
+    };
     app.audit(&format!("recon.{action}"), &format!("line {id} {bucket} {}", s(body, "remark")))?;
     Ok(json!({"message": msg}))
 }
@@ -713,7 +833,7 @@ fn mx(v: &Value, k: &str) -> Cell {
 
 fn report(app: &App, id: &str) -> Result<Vec<Sheet>, String> {
     let c = app.c()?;
-    let sh = |name: &str, title: &str, h: &[(&str, f64)], rows: Vec<Vec<Cell>>, totals: Vec<usize>| Sheet { name: name.into(), title: title.into(), headers: h.iter().map(|x| x.0.to_string()).collect(), widths: h.iter().map(|x| x.1).collect(), rows, totals };
+    let sh = |name: &str, title: &str, h: &[(&str, f64)], rows: Vec<Vec<Cell>>, totals: Vec<usize>| Sheet { name: name.into(), title: title.into(), headers: h.iter().map(|x| x.0.to_string()).collect(), widths: h.iter().map(|x| x.1).collect(), rows, totals, freeze_cols: 0 };
     Ok(match id {
         "R1" => {
             let rows = qj(c, "SELECT doc_type, CASE WHEN gstin<>'' THEN 'B2B' ELSE 'B2C' END AS sec, rate, COUNT(*) n, SUM(taxable) taxable, SUM(igst) igst, SUM(cgst) cgst, SUM(sgst) sgst, SUM(cess) cess, SUM(total) total FROM doc WHERE kind='sales' GROUP BY 1,2,3 ORDER BY 2,1,3", &[])?;
@@ -789,12 +909,144 @@ fn report(app: &App, id: &str) -> Result<Vec<Sheet>, String> {
                 sh("Not posted", "R8 Records imported but not in Tally (or not exported)", &[("Record", 10.0), ("Batch", 7.0), ("Kind", 9.0), ("Date", 11.0), ("Party / ledger", 28.0), ("Ref / narration", 40.0), ("Amount", 15.0), ("Status", 11.0), ("Last answer / reason", 70.0)], open.iter().map(|r| vec![Cell::T(format!("{} #{}", s(r, "t"), i(r, "id"))), Cell::N(i(r, "batch_id")), tx(r, "kind"), tx(r, "dt"), tx(r, "who"), tx(r, "ref"), mx(r, "amt"), tx(r, "status"), tx(r, "why")]).collect(), vec![6]),
             ]
         }
+        "R10" => rp_statement(c)?,
         "R9" => {
             let rows = qj(c, "SELECT id,ts,actor,action,detail,hash FROM audit ORDER BY id", &[])?;
             vec![sh("Audit trail", "R9 Audit trail (hash-chained)", &[("#", 7.0), ("When", 18.0), ("By", 12.0), ("Action", 18.0), ("Detail", 90.0), ("Hash", 66.0)], rows.iter().map(|r| vec![Cell::N(i(r, "id")), tx(r, "ts"), tx(r, "actor"), tx(r, "action"), tx(r, "detail"), tx(r, "hash")]).collect(), vec![])]
         }
         _ => return Err("Unknown report".into()),
     })
+}
+
+fn dmy(iso: &str) -> String {
+    if iso.len() >= 10 { format!("{}-{}-{}", &iso[8..10], &iso[5..7], &iso[0..4]) } else { iso.to_string() }
+}
+
+/// R10 Receipts and Payments: banks from imported statements, cash from the contra leg only.
+/// A opening + B receipts - C payments = D closing, per column; then each bank's closing is
+/// compared with the balance the statement itself states.
+fn rp_statement(c: &Connection) -> Result<Vec<Sheet>, String> {
+    let accts: Vec<Value> = bank_accounts(c)?;
+    let banks: Vec<String> = accts.iter().map(|a| s(a, "account")).collect();
+    let cash_like = "vtype='Contra' AND UPPER(ledger) LIKE '%CASH%'";
+    let has_cash: bool = c.query_row(&format!("SELECT COUNT(*) FROM bank WHERE {cash_like}"), [], |r| r.get::<_, i64>(0)).map_err(es)? > 0;
+    let off = has_cash as usize; // column 0 is cash when present
+    let ncol = off + banks.len();
+    let col_of = |acct: &str| banks.iter().position(|b| b == acct).map(|p| p + off);
+    // grouped rows: (label, is_suspense, amounts per column)
+    let group = |amount: &str| -> Result<Vec<(String, bool, Vec<i64>)>, String> {
+        let rows = qj(c, &format!("SELECT account, ledger, vtype, SUM({amount}) v FROM bank WHERE {amount}>0 GROUP BY 1,2,3"), &[])?;
+        let mut out: Vec<(String, bool, Vec<i64>)> = vec![];
+        for r in rows {
+            let led = s(&r, "ledger");
+            let label = if s(&r, "vtype") == "Contra" { format!("{led} (contra)") } else { led.clone() };
+            let pos = match out.iter().position(|x| x.0 == label) {
+                Some(p) => p,
+                None => {
+                    out.push((label, led == "Suspense", vec![0; ncol]));
+                    out.len() - 1
+                }
+            };
+            if let Some(ci) = col_of(&s(&r, "account")) {
+                out[pos].2[ci] += i(&r, "v");
+            }
+        }
+        out.sort_by(|a, b| a.1.cmp(&b.1).then(b.2.iter().sum::<i64>().cmp(&a.2.iter().sum::<i64>())).then(a.0.cmp(&b.0)));
+        Ok(out)
+    };
+    let mut receipts = group("credit")?;
+    let mut payments = group("debit")?;
+    if has_cash {
+        // the other side of each contra: cash withdrawn from a bank is a cash receipt, and the reverse
+        let w: i64 = c.query_row(&format!("SELECT COALESCE(SUM(debit),0) FROM bank WHERE {cash_like}"), [], |r| r.get(0)).map_err(es)?;
+        let d: i64 = c.query_row(&format!("SELECT COALESCE(SUM(credit),0) FROM bank WHERE {cash_like}"), [], |r| r.get(0)).map_err(es)?;
+        let one = |v: i64| { let mut x = vec![0; ncol]; x[0] = v; x };
+        if w > 0 { receipts.insert(0, ("Cash withdrawn from bank (contra)".into(), false, one(w))); }
+        if d > 0 { payments.insert(0, ("Cash deposited into bank (contra)".into(), false, one(d))); }
+    }
+    let mut opening = vec![0i64; ncol];
+    let mut stated: Vec<Option<i64>> = vec![None; ncol];
+    for a in &accts {
+        if let Some(ci) = col_of(&s(a, "account")) {
+            opening[ci] = i(a, "opening");
+            stated[ci] = a.get("closing").and_then(|v| v.as_i64());
+        }
+    }
+    let sum = |rows: &[(String, bool, Vec<i64>)]| (0..ncol).map(|k| rows.iter().map(|r| r.2[k]).sum::<i64>()).collect::<Vec<i64>>();
+    let (tr, tp) = (sum(&receipts), sum(&payments));
+    let closing: Vec<i64> = (0..ncol).map(|k| opening[k] + tr[k] - tp[k]).collect();
+    let mline = |label: Cell, v: &[i64], bold: bool| {
+        let mut r = vec![label];
+        r.extend(v.iter().map(|x| if bold { Cell::MB(*x) } else if *x == 0 { Cell::E } else { Cell::M(*x) }));
+        let t: i64 = v.iter().sum();
+        r.push(if bold { Cell::MB(t) } else { Cell::M(t) });
+        r
+    };
+    let blank = || vec![Cell::E; ncol + 2];
+    let head = |t: &str| { let mut r = blank(); r[0] = Cell::B(t.into()); r };
+    let mut rows: Vec<Vec<Cell>> = vec![];
+    let mut op_row = mline(Cell::B("A. Opening balance".into()), &opening, true);
+    if has_cash { op_row[1] = Cell::E; }
+    rows.push(op_row);
+    rows.push(blank());
+    rows.push(head("B. Receipts"));
+    for r in &receipts { rows.push(mline(Cell::T(format!("    {}", r.0)), &r.2, false)); }
+    rows.push(mline(Cell::B("Total receipts (B)".into()), &tr, true));
+    rows.push(blank());
+    rows.push(head("C. Payments"));
+    for r in &payments { rows.push(mline(Cell::T(format!("    {}", r.0)), &r.2, false)); }
+    rows.push(mline(Cell::B("Total payments (C)".into()), &tp, true));
+    rows.push(blank());
+    rows.push(mline(Cell::B("D. Closing balance (A + B - C)".into()), &closing, true));
+    rows.push(blank());
+    // reconciliation, bank columns only
+    rows.push(head("Reconciliation with bank statements"));
+    let bank_only = |f: &dyn Fn(usize) -> Option<i64>, kind: u8| {
+        let mut r: Vec<Cell> = (0..ncol).map(|k| if k < off { Cell::E } else { match f(k) { None => Cell::E, Some(v) if kind == 2 && v != 0 => Cell::MX(v), Some(v) => if kind == 0 { Cell::M(v) } else { Cell::MB(v) } } }).collect();
+        let vals: Vec<i64> = (off..ncol).filter_map(f).collect();
+        r.push(if vals.len() == ncol - off { let t: i64 = vals.iter().sum(); if kind == 2 && t != 0 { Cell::MX(t) } else if kind == 0 { Cell::M(t) } else { Cell::MB(t) } } else { Cell::E });
+        r
+    };
+    let mut r1 = vec![Cell::T("    Balance as per bank statement".into())]; r1.extend(bank_only(&|k| stated[k], 0)); rows.push(r1);
+    let mut r2 = vec![Cell::T("    Balance as per this statement (D)".into())]; r2.extend(bank_only(&|k| Some(closing[k]), 0)); rows.push(r2);
+    let mut r3 = vec![Cell::B("Difference (should be nil)".into())]; r3.extend(bank_only(&|k| stated[k].map(|st| st - closing[k]), 2)); rows.push(r3);
+    rows.push(blank());
+    // notes
+    rows.push(head("Notes"));
+    let mut notes: Vec<String> = vec![];
+    let (f, t): (Option<String>, Option<String>) = c.query_row("SELECT MIN(txn_date), MAX(txn_date) FROM bank", [], |r| Ok((r.get(0)?, r.get(1)?))).map_err(es)?;
+    if let (Some(f), Some(t)) = (&f, &t) { notes.push(format!("Period: {} to {}, from the bank rows imported.", dmy(f), dmy(t))); }
+    for a in &accts {
+        let src = s(a, "opening_source");
+        if a.get("opening").map(|v| v.is_null()).unwrap_or(true) {
+            notes.push(format!("{}: no opening balance. Enter it in B3; this statement uses nil.", s(a, "account")));
+        } else {
+            notes.push(format!("{}: opening {} before the first row on {} ({}).", s(a, "account"), money(i(a, "opening")), dmy(&s(a, "opening_date")), if src.is_empty() { "source not recorded".into() } else { src }));
+        }
+        if a.get("closing").map(|v| v.is_null()).unwrap_or(true) {
+            notes.push(format!("{}: the statement gives no closing balance. Enter it in B3 to reconcile.", s(a, "account")));
+        }
+    }
+    let (sn, sr, sp): (i64, i64, i64) = c.query_row("SELECT COUNT(*), COALESCE(SUM(credit),0), COALESCE(SUM(debit),0) FROM bank WHERE ledger='Suspense'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(es)?;
+    if sn > 0 { notes.push(format!("Suspense: {sn} row(s) have no ledger yet (receipts {}, payments {}). Resolve them in B2 before you rely on this statement.", money(sr), money(sp))); }
+    notes.push("Contra rows stay inside receipts and payments. The Total column is gross.".into());
+    if has_cash { notes.push("The Cash column shows only the other side of bank contra entries. It is not a cash book.".into()); }
+    for n in notes { let mut r = blank(); r[0] = Cell::T(n); rows.push(r); }
+
+    let mut hdr: Vec<(String, f64)> = vec![("Particulars".into(), 52.0)];
+    if has_cash { hdr.push(("Cash".into(), 18.0)); }
+    for b in &banks { hdr.push((b.clone(), 20.0)); }
+    hdr.push(("Total".into(), 20.0));
+    let period = match (&f, &t) { (Some(f), Some(t)) => format!(" for {} to {}", dmy(f), dmy(t)), _ => String::new() };
+    let rp = Sheet { name: "Receipts & Payments".into(), title: format!("R10 Statement of Receipts and Payments{period}"), headers: hdr.iter().map(|h| h.0.clone()).collect(), widths: hdr.iter().map(|h| h.1).collect(), rows, totals: vec![], freeze_cols: 1 };
+    let acc_rows = accts.iter().map(|a| {
+        let cl = i(a, "opening") + i(a, "receipts") - i(a, "payments");
+        let st = a.get("closing").and_then(|v| v.as_i64());
+        vec![Cell::T(s(a, "account")), Cell::M(i(a, "opening")), Cell::T(s(a, "opening_date")), Cell::T(s(a, "opening_source")), Cell::M(i(a, "receipts")), Cell::M(i(a, "payments")), Cell::M(cl), st.map(Cell::M).unwrap_or(Cell::E), match st { Some(v) if v != cl => Cell::MX(v - cl), Some(_) => Cell::M(0), None => Cell::E }, Cell::N(i(a, "n")), Cell::T(s(a, "f")), Cell::T(s(a, "t"))]
+    }).collect();
+    let h2: &[(&str, f64)] = &[("Bank ledger", 24.0), ("Opening", 16.0), ("As at", 11.0), ("Opening from", 22.0), ("Receipts", 16.0), ("Payments", 16.0), ("Closing per R&P", 16.0), ("Closing per bank", 16.0), ("Difference", 14.0), ("Rows", 7.0), ("From", 11.0), ("To", 11.0)];
+    let acc = Sheet { name: "Bank accounts".into(), title: "R10 Bank accounts: opening, movement and closing".into(), headers: h2.iter().map(|x| x.0.to_string()).collect(), widths: h2.iter().map(|x| x.1).collect(), rows: acc_rows, totals: vec![], freeze_cols: 0 };
+    Ok(vec![rp, acc])
 }
 
 fn report_meta(app: &App) -> Result<Vec<(&'static str, String)>, String> {
@@ -808,7 +1060,7 @@ fn report_meta(app: &App) -> Result<Vec<(&'static str, String)>, String> {
         ("Workspace", app.file.clone()),
         ("Generated by", app.actor.clone()),
         ("Generated at", db::now()),
-        ("Audit chain", if ok { format!("intact, {n} entries, head {}", &head.get(..16).unwrap_or("")) } else { format!("BROKEN at entry {}", bad.unwrap_or(0)) }),
+        ("Audit chain", if ok { format!("intact, {n} entries, head {}", head.get(..16).unwrap_or("")) } else { format!("BROKEN at entry {}", bad.unwrap_or(0)) }),
     ])
 }
 
@@ -830,6 +1082,10 @@ fn report_json(sheets: &[Sheet]) -> Value {
                                 json!({"m": p})
                             }
                             Cell::N(n) => json!({"n": n}),
+                            Cell::B(t) => json!({"b": t}),
+                            Cell::MB(p) => json!({"m": p, "b": 1}),
+                            Cell::MX(p) => json!({"m": p, "x": 1}),
+                            Cell::E => Value::Null,
                         })
                         .collect()
                 })
@@ -901,7 +1157,7 @@ fn state(app: &App) -> Result<Value, String> {
             }
         }
     }
-    clients.sort_by(|a, b| s(a, "name").cmp(&s(b, "name")));
+    clients.sort_by_key(|a| s(a, "name"));
     let mut out = json!({"user": app.actor, "version": VERSION, "data_dir": app.dir.to_string_lossy(), "clients": clients, "file": app.file});
     if let Some(c) = &app.conn {
         let mut meta = serde_json::Map::new();
@@ -922,7 +1178,7 @@ fn state(app: &App) -> Result<Value, String> {
             "P3": n("SELECT COUNT(*) FROM recon WHERE bucket<>'MATCHED' AND state='open'"),
             "P4": n("SELECT COUNT(*) FROM doc WHERE kind='sales'"),
             "B1": n("SELECT COUNT(*) FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted')"),
-            "B2": n("SELECT COUNT(*) FROM bank WHERE ledger='Suspense' AND status NOT IN ('posted','exported')"),
+            "B2": n("SELECT COUNT(*) FROM bank WHERE ledger='Suspense' AND status NOT IN ('posted','exported','confirmed_posted')"),
             "B3": n("SELECT COUNT(*) FROM bank WHERE flag<>''"),
             "Q1": n("SELECT COUNT(*) FROM query WHERE status='open'"),
             "L1": n("SELECT COUNT(*) FROM rule WHERE active=1"),
@@ -936,7 +1192,7 @@ fn state(app: &App) -> Result<Value, String> {
     Ok(out)
 }
 
-const SETTABLE: &[&str] = &["client_name", "client_gstin", "fy", "tally_host", "tally_port", "tally_company", "led_sales", "led_purchase", "led_out_igst", "led_out_cgst", "led_out_sgst", "led_in_igst", "led_in_cgst", "led_in_sgst", "led_cess", "led_roundoff", "tol_value", "tol_days", "ai_mode", "ai_provider", "ai_model", "ai_endpoint", "accent", "theme", "library_rules"];
+const SETTABLE: &[&str] = &["client_name", "client_gstin", "fy", "tally_host", "tally_port", "tally_company", "tally_encoding", "led_sales", "led_purchase", "led_out_igst", "led_out_cgst", "led_out_sgst", "led_in_igst", "led_in_cgst", "led_in_sgst", "led_cess", "led_roundoff", "tol_value", "tol_days", "ai_mode", "ai_provider", "ai_model", "ai_endpoint", "accent", "theme", "library_rules"];
 
 fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, body: &[u8]) -> Result<Out, String> {
     let bj = || -> Result<Value, String> {
@@ -999,6 +1255,9 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
                 if k == "client_gstin" && !val.is_empty() && !parse::gstin_ok(&val.to_uppercase()) {
                     return Err(format!("GSTIN {val} fails the check digit"));
                 }
+                if k == "tally_encoding" && val != "utf8" && val != "utf16" {
+                    return Err("Encoding must be utf8 or utf16".into());
+                }
                 if k == "tally_port" && val.parse::<u16>().is_err() {
                     return Err("Port must be a number".into());
                 }
@@ -1049,6 +1308,9 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             let rows = qj(c, "SELECT k.*, b.file_name, b.sha256, b.ts AS imported, (SELECT p.status||' · '||p.ts||' · #'||p.id FROM posting p WHERE p.rec_table='bank' AND p.rec_id=k.id ORDER BY p.id DESC LIMIT 1) AS last_post FROM bank k JOIN import_batch b ON b.id=k.batch_id WHERE k.account=?1 ORDER BY k.txn_date, k.batch_id, k.src_row", &[&acc])?;
             ok(json!({"accounts": accounts, "account": acc, "rows": rows}))
         }
+        ("GET", "/api/learner/eval") => ok(learner_eval(app.c()?)?),
+        ("GET", "/api/bank_accounts") => ok(json!(bank_accounts(app.c()?)?)),
+        ("POST", "/api/bank_account/set") => ok(bank_account_set(app, &bj()?)?),
         ("POST", "/api/bank/set") => {
             let b = bj()?;
             let ledger = s(&b, "ledger").trim().to_string();
@@ -1062,7 +1324,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             let c = app.c()?;
             let mut n = 0;
             for id in ids(&b) {
-                let Some((narr, debit, from, st)): Option<(String, i64, String, String)> = c.query_row("SELECT narr,debit,ledger,status FROM bank WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional().map_err(es)? else { continue };
+                let Some((narr, debit, from, st, fb)): Option<(String, i64, String, String, String)> = c.query_row("SELECT narr,debit,ledger,status,COALESCE(basis,'') FROM bank WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional().map_err(es)? else { continue };
                 if ["posted", "exported", "confirmed_posted", "unknown"].contains(&st.as_str()) {
                     continue;
                 }
@@ -1070,7 +1332,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
                     continue;
                 }
                 let dir = if debit > 0 { "Dr" } else { "Cr" };
-                c.execute("INSERT INTO correction(ts,actor,bank_id,key,from_ledger,to_ledger,vtype,direction) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![db::now(), app.actor, id, classify::memory_key(&narr), from, ledger, vtype, dir]).map_err(es)?;
+                c.execute("INSERT INTO correction(ts,actor,bank_id,key,from_ledger,to_ledger,vtype,direction,from_basis) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![db::now(), app.actor, id, classify::memory_key(&narr), from, ledger, vtype, dir, fb]).map_err(es)?;
                 c.execute("UPDATE bank SET ledger=?1, vtype=?2, basis='User', rule_id=NULL WHERE id=?3", params![ledger, vtype, id]).map_err(es)?;
                 n += 1;
             }
@@ -1200,7 +1462,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
         ("POST", "/api/tally/test") => {
             let c = app.c()?;
             let (h, p) = (db::meta_get(c, "tally_host"), db::meta_get(c, "tally_port"));
-            match tally::companies(&h, &p) {
+            match tally::companies(&h, &p, db::meta_get(c, "tally_encoding") == "utf16") {
                 Ok(v) => {
                     app.audit("tally.test", &format!("{h}:{p} ok, {} companies", v.len()))?;
                     ok(json!({"ok": true, "companies": v}))
@@ -1211,7 +1473,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
         ("POST", "/api/tally/ledgers") => {
             let c = app.c()?;
             let (h, p) = (db::meta_get(c, "tally_host"), db::meta_get(c, "tally_port"));
-            let list = tally::ledgers(&h, &p, &app.company()).map_err(|e| format!("Could not fetch ledgers: {}", e.trim_start_matches("CONNECT: ")))?;
+            let list = tally::ledgers(&h, &p, &app.company(), db::meta_get(c, "tally_encoding") == "utf16").map_err(|e| format!("Could not fetch ledgers: {}", e.trim_start_matches("CONNECT: ")))?;
             let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>()});
             db::meta_set(c, "tally_ledgers", &v.to_string()).map_err(es)?;
             app.audit("tally.ledgers", &format!("{} ledgers fetched from {}", list.len(), app.company()))?;
@@ -1242,7 +1504,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             }).collect();
             let env = tally::envelope_vouchers(&app.company(), &inner);
             let (h, p) = (db::meta_get(c, "tally_host"), db::meta_get(c, "tally_port"));
-            let r = tally::post_raw(&h, &p, &env, 30).map_err(|e| format!("Tally did not answer: {}", e.trim_start_matches("CONNECT: ")))?;
+            let r = tally::post_raw(&h, &p, &env, 30, db::meta_get(c, "tally_encoding") == "utf16").map_err(|e| format!("Tally did not answer: {}", e.trim_start_matches("CONNECT: ")))?;
             let pr = tally::parse_resp(&r);
             app.audit("tally.create_ledgers", &format!("{} under {parent}: created {} errors {} {}", names.join(", "), pr.created, pr.errors, pr.line_error))?;
             ok(json!({"created": pr.created, "errors": pr.errors, "message": pr.line_error}))

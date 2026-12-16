@@ -1,4 +1,4 @@
-# 04 · Screens P1 to R9 and the audit-trail reports
+# 04 · Screens P1 to R10 and the audit-trail reports
 
 This document covers the prototype 0.1.0 build (`prototype/`). The screenshots in `design/app_*.png` were taken from the running program using the demo workspace. They are not mock-ups.
 
@@ -28,7 +28,7 @@ Every R7 and R8 export is itself logged, with its SHA-256, in the hash-chained a
 | Ref | Screen | Key elements |
 |---|---|---|
 | C1 | Clients | Workspace cards, one `.vfw` per client and year. New client with GSTIN check digit. Demo workspace. |
-| C2 | Import inbox | Type selector, bank ledger name, drop zone. Per-file result with skipped rows. Repeat files refused by hash. Batch table. |
+| C2 | Import inbox | Type selector, bank ledger name, drop zone. Per-file result with skipped rows. Repeat files refused by hash. Swapped withdrawal and deposit columns detected from the running balance; the user chooses to swap or import as read. Batch table. |
 | C3 | Ledger map | Default ledgers. Ledgers used in this workspace against the Tally list. Create the missing ones in Tally under a chosen group. |
 | P1 | Sales | Tabs: To post, Blocked or rejected, Posted or exported, All. Tick column (✓ posted, ⇢ exported, ✕ rejected or blocked, ? unknown). Frozen panes: row, tick and date on the left; invoice value on the right. Tax-head columns move to the evidence panel as a group. Evidence panel: source row, Tally's answer, the voucher that will be posted (Dr and Cr legs), checks, idempotency key, corrections, query. |
 | P2 | Purchases | Same as P1, with the purchase voucher: purchase and input tax Dr, supplier Cr. 2B-only invoices arrive here from P3. |
@@ -36,16 +36,18 @@ Every R7 and R8 export is itself logged, with its SHA-256, in the hash-chained a
 | P4 | GSTR-1 & 3B working | R1 and R2 shown inline. |
 | B1 | Bank statement | Balance frozen right and always visible. Basis column. Flags. Set ledger and teach. Rows in Suspense cannot be posted. |
 | B2 | Suspense groups | Suspense rows grouped by counterparty words; one ledger for a whole group. |
-| B3 | Statement checks | Balance continuity per batch, flagged rows. |
+| B3 | Statement checks | Opening and closing balance per bank (edit, audit-logged; opening checked against the first row). Balance continuity per batch, flagged rows. |
 | Q1 | Query register | Raised from P1–B2. Reply and status. Export R5. |
 | L1 | Rules | Back-test before saving: rows hit and rows that disagree. Priority. Switch off. |
 | L2 | Proposals | Support and override counts. Approve as memory, make it a rule, or reject. |
 | L3 | Rule library | Off by default for each client. |
+| L4 | Learner health | Coverage by basis, replay test on rows a person classified, precision per rule, conflicting corrections. Runs on the PC; no AI call. |
 | S1 | GST portal | Manual download only; automation gated with the reason stated. |
-| S2 | Tally connection | Host limited to the PC or private network. Test, fetch ledgers, tolerances, posting behaviour stated. |
+| S2 | Tally connection | Host limited to the PC or a private IPv4 address. Request encoding UTF-8 or UTF-16. Test, fetch ledgers, tolerances, posting behaviour stated. |
 | S3 | Zoho connection | States plainly that a file is written and no API call is made. |
 | S4 | AI corner | Off, Local or Cloud masked. Any provider. Masking preview and control list (G1–G11) appear once AI is switched on. |
-| R1–R9 | Reports | On-screen table, export to XLSX, metadata line with the audit-chain head. |
+| R1–R10 | Reports | On-screen table, export to XLSX, metadata line with the audit-chain head. R10 is the Receipts and Payments statement with bank reconciliation. |
+| H1 | Help | One topic per screen group, in ASD-STE100 wording, with a drawn example screen. F1 opens the topic for the current screen. |
 
 ## 3. Behaviour verified in this build
 

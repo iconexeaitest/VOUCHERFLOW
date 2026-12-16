@@ -30,7 +30,7 @@ pub fn clean(s: &str) -> String {
 /// Word-boundary match for short keywords; substring for longer ones. Pattern may hold
 /// several keywords separated by '|' (any) — each one is tested on its own.
 pub fn matches(pattern: &str, narr_clean: &str) -> bool {
-    pattern.split('|').map(|k| clean(k)).filter(|k| !k.is_empty()).any(|k| {
+    pattern.split('|').map(clean).filter(|k| !k.is_empty()).any(|k| {
         if k.replace(' ', "").len() <= 4 {
             let re = Regex::new(&format!(r"(^|\s){}($|\s)", regex::escape(&k))).unwrap();
             re.is_match(narr_clean)

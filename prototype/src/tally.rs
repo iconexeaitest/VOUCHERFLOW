@@ -293,12 +293,29 @@ fn decode(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).to_string()
 }
 
-pub fn post_raw(host: &str, port: &str, body: &str, timeout_s: u64) -> Result<String, String> {
-    if !(host == "localhost" || host.starts_with("127.") || host.starts_with("192.168.") || host.starts_with("10.") || host.starts_with("172.")) {
+/// Tally answers only on this PC or the office network: loopback or a private IPv4 address.
+pub fn host_allowed(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::Ipv4Addr>().map(|ip| ip.is_loopback() || ip.is_private()).unwrap_or(false)
+}
+
+/// Body as UTF-16LE with a byte-order mark. Tally's own default; some builds mis-read rupee signs
+/// and Indian-language ledger names when sent UTF-8.
+pub fn utf16le(body: &str) -> Vec<u8> {
+    let mut out = vec![0xFF, 0xFE];
+    for u in body.encode_utf16() {
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+    out
+}
+
+pub fn post_raw(host: &str, port: &str, body: &str, timeout_s: u64, utf16: bool) -> Result<String, String> {
+    if !host_allowed(host) {
         return Err("Tally host must be this PC or the office network".into());
     }
     let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(3)).timeout(Duration::from_secs(timeout_s)).build();
-    let resp = agent.post(&format!("http://{host}:{port}")).set("Content-Type", "text/xml; charset=utf-8").send_string(body).map_err(|e| match &e {
+    let req = agent.post(&format!("http://{host}:{port}"));
+    let sent = if utf16 { req.set("Content-Type", "text/xml; charset=utf-16").send_bytes(&utf16le(body)) } else { req.set("Content-Type", "text/xml; charset=utf-8").send_string(body) };
+    let resp = sent.map_err(|e| match &e {
         ureq::Error::Transport(t) if matches!(t.kind(), ureq::ErrorKind::ConnectionFailed | ureq::ErrorKind::Dns) => format!("CONNECT: {e}"),
         _ => format!("{e}"),
     })?;
@@ -331,16 +348,16 @@ fn collection_req(id: &str, typ: &str, fetch: &str, company: &str) -> String {
     )
 }
 
-pub fn companies(host: &str, port: &str) -> Result<Vec<String>, String> {
-    let raw = post_raw(host, port, &collection_req("VFCompanies", "Company", "NAME", ""), 15)?;
+pub fn companies(host: &str, port: &str, utf16: bool) -> Result<Vec<String>, String> {
+    let raw = post_raw(host, port, &collection_req("VFCompanies", "Company", "NAME", ""), 15, utf16)?;
     let re = Regex::new(r#"<COMPANY NAME="([^"]+)""#).unwrap();
     let mut v: Vec<String> = re.captures_iter(&raw).map(|c| unxe(&c[1])).collect();
     v.dedup();
     Ok(v)
 }
 
-pub fn ledgers(host: &str, port: &str, company: &str) -> Result<Vec<(String, String)>, String> {
-    let raw = post_raw(host, port, &collection_req("VFLedgers", "Ledger", "NAME,PARENT", company), 60)?;
+pub fn ledgers(host: &str, port: &str, company: &str, utf16: bool) -> Result<Vec<(String, String)>, String> {
+    let raw = post_raw(host, port, &collection_req("VFLedgers", "Ledger", "NAME,PARENT", company), 60, utf16)?;
     let re = Regex::new(r#"(?s)<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>"#).unwrap();
     let pr = Regex::new(r"<PARENT[^>]*>([^<]*)</PARENT>").unwrap();
     Ok(re
@@ -426,5 +443,20 @@ mod tests {
         assert_eq!((r.created, r.errors), (1, 0));
         let r = parse_resp("<RESPONSE><CREATED>0</CREATED><ERRORS>1</ERRORS><LINEERROR>Ledger &apos;X&apos; does not exist!</LINEERROR></RESPONSE>");
         assert_eq!(r.line_error, "Ledger 'X' does not exist!");
+    }
+    #[test]
+    fn host_check_is_strict() {
+        for ok in ["localhost", "127.0.0.1", "192.168.1.20", "10.0.0.5", "172.16.4.1"] {
+            assert!(host_allowed(ok), "{ok}");
+        }
+        for bad in ["10.evil.com", "172.217.1.1", "8.8.8.8", "tally.example.com", "192.168.1.20.nip.io"] {
+            assert!(!host_allowed(bad), "{bad}");
+        }
+    }
+    #[test]
+    fn utf16_body_has_bom_and_round_trips() {
+        let b = utf16le("<A>\u{20b9} 10</A>");
+        assert_eq!(&b[..2], &[0xFF, 0xFE]);
+        assert_eq!(decode(&b), "<A>\u{20b9} 10</A>");
     }
 }

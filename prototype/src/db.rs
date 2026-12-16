@@ -21,11 +21,14 @@ CREATE TABLE IF NOT EXISTS bank(
   id INTEGER PRIMARY KEY, batch_id INTEGER NOT NULL REFERENCES import_batch(id), account TEXT NOT NULL,
   src_row INTEGER, txn_date TEXT, narr TEXT, reference TEXT, debit INTEGER, credit INTEGER, balance INTEGER,
   ledger TEXT, vtype TEXT, basis TEXT, rule_id INTEGER, status TEXT NOT NULL DEFAULT 'imported', flag TEXT);
+CREATE TABLE IF NOT EXISTS bank_account(
+  account TEXT PRIMARY KEY, opening INTEGER, opening_date TEXT, opening_source TEXT,
+  closing INTEGER, closing_date TEXT, closing_source TEXT, note TEXT, updated TEXT);
 CREATE TABLE IF NOT EXISTS rule(
   id INTEGER PRIMARY KEY, pattern TEXT NOT NULL, ledger TEXT NOT NULL, vtype TEXT NOT NULL, direction TEXT NOT NULL DEFAULT 'Any',
   priority INTEGER NOT NULL DEFAULT 100, active INTEGER NOT NULL DEFAULT 1, origin TEXT NOT NULL DEFAULT 'user', created TEXT);
 CREATE TABLE IF NOT EXISTS correction(
-  id INTEGER PRIMARY KEY, ts TEXT, actor TEXT, bank_id INTEGER, key TEXT, from_ledger TEXT, to_ledger TEXT, vtype TEXT, direction TEXT);
+  id INTEGER PRIMARY KEY, ts TEXT, actor TEXT, bank_id INTEGER, key TEXT, from_ledger TEXT, to_ledger TEXT, vtype TEXT, direction TEXT, from_basis TEXT);
 CREATE TABLE IF NOT EXISTS proposal(
   id INTEGER PRIMARY KEY, key TEXT UNIQUE, ledger TEXT, vtype TEXT, direction TEXT, support INTEGER, overrides INTEGER, status TEXT NOT NULL DEFAULT 'open', ts TEXT);
 CREATE TABLE IF NOT EXISTS recon(
@@ -48,6 +51,8 @@ pub fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {
     let c = Connection::open(path)?;
     c.busy_timeout(std::time::Duration::from_secs(5))?;
     c.execute_batch(SCHEMA)?;
+    // workspaces made by 0.1.0 lack this column; the error on newer files is expected
+    let _ = c.execute("ALTER TABLE correction ADD COLUMN from_basis TEXT", []);
     Ok(c)
 }
 
@@ -105,9 +110,9 @@ pub const META_DEFAULTS: &[(&str, &str)] = &[
     ("client_name", ""),
     ("client_gstin", ""),
     ("fy", "2026-27"),
-    ("preparer", ""),
     ("tally_host", "localhost"),
     ("tally_port", "9000"),
+    ("tally_encoding", "utf8"),
     ("tally_company", ""),
     ("led_sales", "Sales"),
     ("led_purchase", "Purchases"),

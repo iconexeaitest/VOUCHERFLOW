@@ -126,9 +126,7 @@ td.meth{font:400 11.5px var(--f-num);color:var(--ink2)}
 .fr{position:sticky;right:0;z-index:2}
 td.fr{font-weight:700}
 th.fl,th.fr{z-index:4}
-.fl.edge{box-shadow:inset -1px 0 var(--line)}
 .fr{box-shadow:inset 1px 0 var(--line)}
-.grid.sx .fl.edge{box-shadow:inset -1px 0 var(--line),6px 0 8px -6px rgba(38,19,31,.25)}
 .grid.ex .fr{box-shadow:inset 1px 0 var(--line),-6px 0 8px -6px rgba(38,19,31,.25)}
 tr{cursor:pointer}
 tbody tr:hover td{background:var(--sunk)}
@@ -170,8 +168,6 @@ tr.tot td.fl,tr.tot td.fr{z-index:5}
 .seg button:last-child{border-right:0}
 .seg button[aria-pressed=true]{box-shadow:inset 0 -2px var(--accent);font-weight:600}
 .seg button[disabled]{color:var(--ink3);cursor:not-allowed}
-.uses{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px}
-.uses label{display:flex;gap:8px;align-items:flex-start}
 .never{grid-column:1/-1;color:var(--ink2);font-size:11.5px;border-left:3px solid var(--line);padding-left:10px}
 table.plain{border-collapse:collapse;width:100%;font-size:12px;table-layout:auto}
 table.plain th{position:static;border-bottom:1.5px solid var(--ink);border-top:1.5px solid var(--ink);padding:6px 8px;color:var(--ink)}
@@ -189,7 +185,7 @@ table.plain select{border:1px solid var(--line);border-radius:3px;padding:3px 6p
 .status{display:flex;gap:22px;align-items:center;padding:0 16px;background:var(--surface);border-top:1px solid var(--line);font-size:11px;color:var(--ink2);white-space:nowrap;overflow:hidden}
 .status b{color:var(--ink);font-weight:600}
 
-@media (max-width:900px){.body{grid-template-columns:1fr}.rail{display:none}.sign,.search{display:none}.sec{grid-template-columns:1fr}.form,.uses,.pv{grid-template-columns:1fr}.work{grid-template-columns:minmax(0,1fr)}.drawer{display:none}}
+@media (max-width:900px){.body{grid-template-columns:1fr}.rail{display:none}.sign,.search{display:none}.sec{grid-template-columns:1fr}.form,.pv{grid-template-columns:1fr}.work{grid-template-columns:minmax(0,1fr)}.drawer{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 /* ---------- app additions ---------- */
 .main{grid-template-rows:auto auto auto minmax(0,1fr)}
@@ -207,8 +203,6 @@ tr.chk td{background:var(--sel)}
 .drop b{color:var(--ink)}
 .row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
 .f textarea{width:100%;border:1px solid var(--line);border-radius:4px;padding:7px 9px;background:var(--surface);font:400 12px/1.5 var(--f-num);min-height:110px;color:var(--ink)}
-.f.inline{display:flex;gap:8px;align-items:center}
-.f.inline label{margin:0}
 .legs{width:100%;border-collapse:collapse;font-size:12px;table-layout:auto}
 .legs td{height:auto;padding:4px 6px;border-bottom:1px solid var(--line2);white-space:normal;background:none}
 .legs td.num{font:400 12.5px var(--f-num);white-space:nowrap;width:1%}
@@ -243,6 +237,46 @@ tr.chk td{background:var(--sel)}
 .card h4{margin:0 0 3px;font:500 14px var(--f-head)}
 .card p{margin:0;color:var(--ink2);font-size:11.5px;font-family:var(--f-num)}
 .rep{max-width:1280px}
+/* help */
+.hl{display:grid;grid-template-columns:230px minmax(0,1fr);gap:22px;align-items:start}
+.hl nav{position:sticky;top:0;display:flex;flex-direction:column;gap:1px;font-size:12.5px;max-height:calc(100vh - 170px);overflow:auto}
+.hl nav button{all:unset;cursor:pointer;padding:5px 9px;border-left:3px solid transparent;border-radius:0 4px 4px 0}
+.hl nav button:hover{background:var(--line2)}
+.hl nav button[aria-current="true"]{border-left-color:var(--accent);font-weight:600}
+.hl nav button:focus-visible{outline:2px solid var(--accent)}
+.hl article{max-width:880px;font-size:13px;line-height:1.65}
+.hl article h2{font-family:var(--f-head);font-size:19px;margin:0 0 4px}
+.hl article h3{font-family:var(--f-head);font-size:14px;margin:18px 0 6px}
+.hl article ol,.hl article ul{padding-left:20px;margin:6px 0}
+.hl article li{margin:3px 0}
+.hl .ref{font:600 11px var(--f-num);border:1.5px solid var(--accent);border-radius:3px;padding:0 4px}
+.hl article>p>a.ref{margin-right:6px}
+.hl .warn{border-left:3px solid var(--diff);padding:6px 10px;background:color-mix(in srgb,var(--diff) 7%,transparent);margin:10px 0}
+.mk{border:1px solid var(--line);border-radius:6px;background:var(--surface);margin:12px 0 4px;overflow:hidden;font-size:10.5px;user-select:none}
+.mk .tb{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line2)}
+.mk .tb b{font:700 11px var(--f-num);border:1.5px solid var(--accent);border-radius:3px;padding:0 5px}
+.mk .cm{display:flex;flex-wrap:wrap;gap:5px;padding:6px 10px;border-bottom:1px solid var(--line2)}
+.mk .cm span{border:1px solid var(--line);border-radius:3px;padding:1px 7px}
+.mk .cm span.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.mk .ts{display:flex;gap:14px;padding:5px 10px;border-bottom:1px solid var(--line2);color:var(--ink3)}
+.mk .ts span:first-child{color:inherit;border-bottom:2px solid var(--accent);color:var(--ink)}
+.mk .bd{display:grid;grid-template-columns:minmax(0,1fr) 170px}
+.mk .bd.nd{grid-template-columns:1fr}
+.mk table{width:100%;border-collapse:collapse}
+.mk th{text-align:left;font-weight:600;padding:4px 8px;border-bottom:1px solid var(--line)}
+.mk td{padding:5px 8px;border-bottom:1px solid var(--line2)}
+.mk td i{display:block;height:6px;border-radius:3px;background:var(--line2)}
+.mk tr.sel td{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.mk th.fr,.mk td.fr{border-left:1px solid var(--line);background:color-mix(in srgb,var(--line2) 50%,transparent)}
+.mk .dr{border-left:1px solid var(--line2);padding:6px 9px}
+.mk .dr h6{margin:6px 0 3px;font-size:10px;text-transform:uppercase;letter-spacing:.05em}
+.mk .dr i{display:block;height:6px;border-radius:3px;background:var(--line2);margin:4px 0}
+.mk .fm{padding:10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}
+.mk .fm div{display:flex;flex-direction:column;gap:3px}
+.mk .fm i{height:18px;border:1px solid var(--line);border-radius:3px}
+.mkc{font-size:11px;color:var(--ink3);margin-bottom:10px}
+table.plain td.num{white-space:nowrap}
+td.xdiff{color:var(--open);background:color-mix(in srgb,var(--open) 9%,transparent)}
 .rep h3{font:500 14.5px var(--f-head);margin:20px 0 8px}
 .rep table.plain td.num{font:400 12.5px var(--f-num);text-align:right;white-space:nowrap}
 .rep table.plain tr.t td{font-weight:700;border-top:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink)}
@@ -318,9 +352,10 @@ const MENU=[
  ["Posting","P",[["P1","Sales"],["P2","Purchases"],["P3","GSTR-2B reconciliation"],["P4","GSTR-1 & 3B working"]]],
  ["Bank entries","B",[["B1","Bank statement"],["B2","Suspense groups"],["B3","Statement checks"]]],
  ["Queries","Q",[["Q1","Query register"]]],
- ["Learning rules","L",[["L1","Rules"],["L2","Proposals"],["L3","Rule library"]]],
+ ["Learning rules","L",[["L1","Rules"],["L2","Proposals"],["L3","Rule library"],["L4","Learner health"]]],
  ["Settings","S",[["S1","GST portal"],["S2","Tally connection"],["S3","Zoho connection"],["S4","AI corner"]]],
- ["Reports","R",[["R1","GSTR-1 working"],["R2","GSTR-3B working"],["R3","2B reconciliation"],["R4","Bank by ledger"],["R5","Query register"],["R6","Import register"],["R7","Posting register"],["R8","Completeness"],["R9","Audit trail"]]],
+ ["Reports","R",[["R1","GSTR-1 working"],["R2","GSTR-3B working"],["R3","2B reconciliation"],["R4","Bank by ledger"],["R5","Query register"],["R6","Import register"],["R7","Posting register"],["R8","Completeness"],["R9","Audit trail"],["R10","Receipts & Payments"]]],
+ ["Help","H",[["H1","How to use VoucherFlow"]]],
 ];
 const NAME={};MENU.forEach(m=>m[2].forEach(([r,n])=>NAME[r]=n));
 function rail(){
@@ -343,7 +378,7 @@ function chrome(){
 }
 async function go(ref){
   if(!SCREENS[ref])return;
-  if(!S.meta&&!["C1","S1","S3"].includes(ref)){CUR="C1";}else CUR=ref;
+  if(!S.meta&&!["C1","S1","S3","H1"].includes(ref)){CUR="C1";}else CUR=ref;
   rail();const v=$("#view");v.className="main";v.innerHTML="";
   try{await SCREENS[CUR](v);}catch(e){v.className="main page";v.innerHTML=head(CUR,NAME[CUR],"")+`<div class="pagebody"><div class="msg err">${esc(e.message)}</div></div>`;}
 }
@@ -447,7 +482,7 @@ SCREENS.C1=async v=>{
   v.className="main page";
   const cards=(S.clients||[]).map(c=>`<div class="card${c.file===S.file?" on":""}" data-file="${esc(c.file)}" tabindex="0"><h4>${esc(c.name||c.file)}</h4><p>${esc(c.gstin||"GSTIN not set")} · FY ${esc(c.fy)}</p><p>${esc(c.file)} · ${esc(c.modified)}</p></div>`).join("");
   v.innerHTML=head("C1","Clients","One workspace file (.vfw) per client and year, kept on this PC")+`<div class="pagebody">
-  <section class="sec"><div><h2>Open a client</h2><div class="lead">Click a workspace to open it. Every open is recorded in the audit trail.</div></div><div>${cards?`<div class="cards" id="cards">${cards}</div>`:`<div class="empty"><h3>No client workspaces yet</h3>Create one on the right, or load the demo workspace to see every screen with sample data.</div>`}</div></section>
+  <section class="sec"><div><h2>Open a client</h2><div class="lead">Click a workspace to open it. Every open is recorded in the audit trail.</div></div><div>${cards?`<div class="cards">${cards}</div>`:`<div class="empty"><h3>No client workspaces yet</h3>Create one on the right, or load the demo workspace to see every screen with sample data.</div>`}</div></section>
   <section class="sec"><div><h2>New client</h2><div class="lead">The GSTIN's first two digits set the home state, which decides IGST versus CGST and SGST checks.</div></div>
    <div class="form"><div class="f"><label>Client name</label><input id="nName" placeholder="Legal name"></div><div class="f"><label>GSTIN</label><input id="nG" placeholder="15 characters" maxlength="15" style="text-transform:uppercase"></div>
    <div class="f"><label>Financial year</label><select id="nFy"><option>2026-27</option><option>2025-26</option><option>2027-28</option></select></div><div class="f" style="align-self:end"><button class="btn pri" id="nGo">Create workspace</button></div></div></section>
@@ -468,9 +503,10 @@ SCREENS.C2=async v=>{
    <div class="drop" id="drop" style="margin-top:14px"><b>Drop files here</b> or <button class="btn" id="pick">Choose files</button><input type="file" id="file" multiple hidden accept=".csv,.xls,.xlsx,.ods,.json,.txt"><div class="hint" style="margin-top:6px">PDF statements and invoices: the OCR route is in the build plan (PDFium + Tesseract); this prototype reads tables and JSON.</div></div>
    <div id="impres"></div></div></section>
   <section class="sec" style="grid-template-columns:1fr;max-width:none"><div><h2>Batches in this workspace</h2></div><div class="scroll" style="overflow:auto"><table class="plain"><thead><tr><th>#</th><th>Imported</th><th>By</th><th>Kind</th><th>File</th><th class="num">Rows</th><th class="num">Skipped</th><th>Checks and notes</th></tr></thead><tbody>${b.map(x=>`<tr><td>${x.id}</td><td style="font-family:var(--f-num)">${esc(x.ts)}</td><td>${esc(x.actor)}</td><td>${esc(x.kind)}${x.account?" · "+esc(x.account):""}</td><td title="sha256 ${esc(x.sha256)}">${esc(x.file_name)}</td><td class="num">${x.rows_read}</td><td class="num">${x.rows_skipped}</td><td>${esc(x.notes)}</td></tr>`).join("")||'<tr><td colspan="8">Nothing imported yet.</td></tr>'}</tbody></table></div></section></div>${ledgerList()}`;
-  const send=async(f,force)=>{const q=new URLSearchParams({name:f.name,kind:$("#kind").value,account:$("#acct").value,force:force?"1":"0"});
+  const send=async(f,force,extra)=>{const q=new URLSearchParams({name:f.name,kind:$("#kind").value,account:$("#acct").value,force:force?"1":"0",...(extra||{})});
     const buf=await f.arrayBuffer();try{const r=await api("/api/import?"+q,buf,true);
-      if(r.duplicate){const ok=await dlg("Same file again",`<p>${esc(r.message)}</p>`,[["Skip",null],["Import anyway","y"]]);if(ok)return send(f,true);return;}
+      if(r.duplicate){const ok=await dlg("Same file again",`<p>${esc(r.message)}</p>`,[["Skip",null],["Import anyway","y"]]);if(ok)return send(f,true,extra);return;}
+      if(r.swapped){const ok=await dlg("Columns look swapped",`<p>${esc(r.message)}</p><p>Look at the file. Then choose how to import it.</p>`,[["Cancel",null],["Import as read","r"],["Swap and import","s",1]]);if(ok)return send(f,force,ok.v==="s"?{swap:"1"}:{as_read:"1"});return;}
       $("#impres").insertAdjacentHTML("beforeend",`<div class="msg">${esc(f.name)}: batch #${r.batch}, ${esc(r.kind)}, ${r.rows} record(s).${(r.notes||[]).map(n=>" "+esc(n)+".").join("")}${r.skipped&&r.skipped.length?`<br><span style="color:var(--diff)">${r.skipped.length} row(s) skipped: ${esc(r.skipped.slice(0,5).join("; "))}${r.skipped.length>5?"…":""}</span>`:""}</div>`);}
     catch(e){$("#impres").insertAdjacentHTML("beforeend",`<div class="msg err">${esc(f.name)}: ${esc(e.message)}</div>`);}};
   const many=async fl=>{for(const f of fl)await send(f);await refresh();const keep=$("#impres").innerHTML;await SCREENS.C2(v);$("#impres").innerHTML=keep;};
@@ -548,7 +584,6 @@ SCREENS.P3=async v=>{
   let tab=CTX.tabP3||"work";
   const d=await api("/api/recon");const L=d.lines;
   const c=k=>L.filter(x=>x.bucket===k).length;
-  const sumTax=(f,k)=>L.filter(f).reduce((s,x)=>s+(Number(x[k])||0),0);
   const cmd=`<button class="btn pri" id="rr">Run reconciliation</button>${why(d.run_ts?`Last run ${d.run_ts} · books ${d.books} · 2B ${d.portal}`:`Books ${d.books} · 2B ${d.portal}`)}<span class="vsep"></span><button class="btn" id="x3">Export R3</button><button class="ghost" id="drw">Hide evidence ⟩</button>`;
   workLayout(v,"P3","GSTR-2B reconciliation","Purchase register against GSTR-2B. Strongest key first; a key shared by two rows is never guessed. Value tolerance ₹"+(Number(S.meta.tol_value)/100).toFixed(2)+", date window "+esc(S.meta.tol_days)+" days (S2).",cmd,
     tabsHtml([["work","Needs action",L.filter(x=>x.bucket!=="MATCHED"&&x.state==="open").length,1],["VALUE_DIFF","Value diff",c("VALUE_DIFF")],["PROPOSED","Proposed",c("PROPOSED")],["AMBIGUOUS","Ambiguous",c("AMBIGUOUS")],["ONLY_2B","Only in 2B",c("ONLY_2B")],["ONLY_BOOKS","Only in books",c("ONLY_BOOKS")],["NOT_CAPTURED","No inv no",c("NOT_CAPTURED")],["MATCHED","Matched",c("MATCHED")],["all","All",L.length]],tab));
@@ -648,10 +683,161 @@ SCREENS.B2=async v=>{
 
 SCREENS.B3=async v=>{
   v.className="main page";const d=await api("/api/bank"+(CTX.acct?"?account="+encodeURIComponent(CTX.acct):""));const b=(await api("/api/batches")).filter(x=>x.kind==="bank");
-  const fl=d.rows.filter(r=>r.flag);
-  v.innerHTML=head("B3","Statement checks","Balance continuity, repeated rows across imports, and cash deposits that need a source")+`<div class="pagebody">
+  const fl=d.rows.filter(r=>r.flag);const A=await api("/api/bank_accounts");
+  const diffc=(x,y)=>x===null||x===undefined||y===null||y===undefined?"":x-y;
+  const accRows=A.map((a,i)=>{const cl=(a.opening||0)+a.receipts-a.payments;const df=diffc(a.closing,cl);const im=a.implied!==null&&a.opening!==null&&a.implied!==a.opening;
+    return `<tr><td>${esc(a.account)}<div class="why" style="margin:2px 0 0">${a.opening_date?"Opening before "+dmy(a.opening_date)+": ":""}${esc(a.opening_source||"")}</div></td><td class="num">${a.opening===null?'<span style="color:var(--open)">not set</span>':inr(a.opening)}${im?`<div style="color:var(--diff)">first row: ${inr(a.implied)}</div>`:""}</td><td class="num">${inr(a.receipts)}</td><td class="num">${inr(a.payments)}</td><td class="num">${inr(cl)}</td><td class="num">${a.closing===null?'<span style="color:var(--diff)">not given</span>':inr(a.closing)}</td><td class="num${df!==""&&df!==0?" xdiff":""}">${df===""?"":inr(df)}</td><td><button class="btn" data-ob="${i}">Edit</button></td></tr>`;}).join("");
+  v.innerHTML=head("B3","Statement checks","Opening and closing balances, balance continuity, repeated rows across imports, and cash deposits that need a source")+`<div class="pagebody">
+  <section class="sec" style="grid-template-columns:1fr;max-width:none"><div><h2>Opening and closing balances</h2><div class="lead">The opening balance is checked against the first row of the first statement. The closing balance follows the last statement row until you enter it. R10 uses these figures.</div></div><div class="scroll" style="overflow:auto"><table class="plain"><thead><tr><th>Bank ledger</th><th class="num">Opening</th><th class="num">Receipts</th><th class="num">Payments</th><th class="num">Closing (rows)</th><th class="num">Closing (bank)</th><th class="num">Difference</th><th></th></tr></thead><tbody>${accRows||'<tr><td colspan="8">No bank accounts. Import a statement in C2, or add an account.</td></tr>'}</tbody></table><div class="acts" style="margin-top:8px"><button class="btn" id="obNew">Add bank account</button><button class="btn" id="obR10">Open R10</button></div></div></section>
   <section class="sec"><div><h2>Statements imported</h2></div><div><table class="plain"><thead><tr><th>#</th><th>Account</th><th>File</th><th class="num">Rows</th><th>Balance check</th><th>Notes</th></tr></thead><tbody>${b.map(x=>`<tr><td>${x.id}</td><td>${esc(x.account)}</td><td>${esc(x.file_name)}</td><td class="num">${x.rows_read}</td><td>${x.check_result==="ok"?'<span class="chip ok">carries</span>':'<span class="chip open">breaks</span>'}</td><td>${esc(x.notes)}</td></tr>`).join("")||'<tr><td colspan="6">No statements.</td></tr>'}</tbody></table></div></section>
   <section class="sec"><div><h2>Flagged rows</h2><div class="lead">${fl.length} row(s) in ${esc(d.account||"")}. Raise a query from B1 where the client must explain.</div></div><div><table class="plain"><thead><tr><th>Date</th><th>Narration</th><th class="num">Amount</th><th>Flag</th></tr></thead><tbody>${fl.map(r=>`<tr><td style="font-family:var(--f-num)">${dmy(r.txn_date)}</td><td>${esc(r.narr)}</td><td style="font-family:var(--f-num);text-align:right">${inr(r.debit||r.credit)}</td><td style="color:var(--diff)">${esc(r.flag)}</td></tr>`).join("")||'<tr><td colspan="4">Nothing flagged.</td></tr>'}</tbody></table></div></section></div>`;
+  const edit=async a=>{a=a||{account:"",opening:null,opening_date:"",closing:null,note:""};
+    const x=await dlg(a.account?"Balances: "+a.account:"Add bank account",`${a.account?"":`<div class="f"><label>Bank ledger name in Tally</label><input data-f="account" list="ledl"></div>`}
+      <div class="f"><label>Opening balance (overdraft: write a minus sign)</label><input data-f="opening" value="${a.opening===null?"":inr(a.opening).replace(/,/g,"")}" placeholder="e.g. 245000.00"></div>
+      <div class="f" style="margin-top:8px"><label>As at (DD-MM-YYYY)</label><input data-f="opening_date" value="${esc(dmy(a.opening_date||""))}" placeholder="01-04-2026"></div>
+      <div class="f" style="margin-top:8px"><label>Closing balance as per bank (empty: keep the statement figure)</label><input data-f="closing" value="" placeholder="${a.closing===null?"":inr(a.closing).replace(/,/g,"")}"></div>
+      <div class="f" style="margin-top:8px"><label>Source of these figures (for the audit trail)</label><input data-f="note" value="${esc(a.note||"")}" placeholder="e.g. Audited balance sheet 31-03-2026"></div>${ledgerList()}`,[["Cancel",null],["Save","s",1]]);
+    if(x&&await run(()=>api("/api/bank_account/set",{...x.form,account:a.account||x.form.account}),"Saved. Recorded in the audit trail"))go("B3");};
+  v.querySelectorAll("[data-ob]").forEach(btn=>btn.onclick=()=>edit(A[+btn.dataset.ob]));
+  $("#obNew").onclick=()=>edit(null);$("#obR10").onclick=()=>go("R10");
+};
+
+SCREENS.L4=async v=>{
+  v.className="main page";const E=await api("/api/learner/eval");
+  const pct=(a,b)=>b?Math.round(100*a/b)+"%":"–";
+  const sc=(t,x,note)=>`<tr><td>${t}</td><td class="num">${x.golden}</td><td class="num">${x.answered}</td><td class="num">${x.correct}</td><td class="num"><b>${pct(x.correct,x.answered)}</b></td><td class="num">${pct(x.answered,x.golden)}</td><td>${note}</td></tr>`;
+  const tot=E.coverage.reduce((a,c)=>a+c.n,0);
+  const pr=E.per_rule.map(r=>{const p=r.hits+r.overridden?r.hits/(r.hits+r.overridden):1;const bad=r.overridden>=3&&p<.8;
+    return `<tr><td>${r.id}</td><td class="mono">${esc(r.pattern)}</td><td>${esc(r.ledger)}</td><td>${esc(r.origin)}${r.active?"":" · off"}</td><td class="num">${r.hits}</td><td class="num">${r.overridden}</td><td class="num">${pct(r.hits,r.hits+r.overridden)}</td><td>${bad?'<span class="chip open">Review the rule</span>':r.hits?'<span class="chip ok">OK</span>':'<span class="chip">No hits</span>'}</td></tr>`;}).join("");
+  v.innerHTML=head("L4","Learner health","How well the rules and the memory classify bank rows. VoucherFlow calculates this on this PC. It sends no data to an AI service.")+`<div class="pagebody">
+  <section class="sec"><div><h2>Coverage</h2><div class="lead">How each bank row got its ledger. Fewer rows in Suspense means less manual work.</div></div><div><table class="plain"><thead><tr><th>Basis</th><th class="num">Rows</th><th class="num">Share</th><th class="num">Value</th></tr></thead><tbody>${E.coverage.map(c=>`<tr><td>${esc(c.basis==="Unmatched"?"Suspense (no match)":c.basis==="User"?"Set by a person":c.basis)}</td><td class="num">${c.n}</td><td class="num">${pct(c.n,tot)}</td><td class="num">${inr(c.v)}</td></tr>`).join("")||'<tr><td colspan="4">No bank rows.</td></tr>'}</tbody></table></div></section>
+  <section class="sec"><div><h2>Replay test</h2><div class="lead">VoucherFlow runs the classifier again on the rows that a person classified, and compares the two ledgers. Precision is the share of answers that are correct. Coverage is the share of rows that get an answer.</div></div><div><table class="plain"><thead><tr><th>Test</th><th class="num">Rows</th><th class="num">Answered</th><th class="num">Correct</th><th class="num">Precision</th><th class="num">Coverage</th><th>Note</th></tr></thead><tbody>${sc("Rules"+(E.library?" and library":""),E.rules_only,"Fair test: rules do not come from these rows")}${sc("Rules, memory"+(E.library?" and library":""),E.full,"Memory comes from these rows, so this score is too high")}</tbody></table>
+   ${E.full.wrong.length?`<h3 style="margin-top:14px">Rows where the machine and the person do not agree</h3><table class="plain"><thead><tr><th>Narration</th><th>Person</th><th>Machine</th><th>Basis</th></tr></thead><tbody>${E.full.wrong.map(w=>`<tr><td>${esc(w.narr)}</td><td>${esc(w.person)}</td><td style="color:var(--open)">${esc(w.machine)}</td><td class="mono">${esc(w.basis)}</td></tr>`).join("")}</tbody></table>`:""}</div></section>
+  <section class="sec"><div><h2>Rules</h2><div class="lead">A rule is overridden when a person changes the ledger that the rule gave. Review a rule that has 3 or more overrides and less than 80% precision.</div></div><div class="scroll" style="overflow:auto"><table class="plain"><thead><tr><th>#</th><th>Pattern</th><th>Ledger</th><th>Origin</th><th class="num">Rows</th><th class="num">Overridden</th><th class="num">Precision</th><th></th></tr></thead><tbody>${pr||'<tr><td colspan="8">No rules.</td></tr>'}</tbody></table><div class="acts" style="margin-top:8px"><button class="btn" id="toL1">Open L1 rules</button></div></div></section>
+  <section class="sec"><div><h2>Corrections</h2><div class="lead">${E.corrections} correction(s) recorded. ${E.proposals.map(p=>`${p.n} proposal(s) ${esc(p.status)}`).join(", ")||"No proposals yet"}. A counterparty gets a proposal only when 80% or more of its corrections give the same ledger. The table shows counterparties with corrections to different ledgers.</div></div><div><table class="plain"><thead><tr><th>Counterparty words</th><th>Direction</th><th class="num">Corrections</th><th>Ledgers used</th></tr></thead><tbody>${E.conflicted.map(k=>`<tr><td class="mono">${esc(k.key)}</td><td>${k.direction==="Dr"?"Payment":"Receipt"}</td><td class="num">${k.n}</td><td>${esc(k.list)}</td></tr>`).join("")||'<tr><td colspan="4">No conflicts.</td></tr>'}</tbody></table></div></section></div>`;
+  $("#toL1").onclick=()=>go("L1");
+};
+
+/* ---------- help (ASD-STE100 wording: short sentences, one instruction per step, active voice) ---------- */
+function mk(o){
+  const cmd=o.cmd?`<div class="cm">${o.cmd.map(b=>`<span class="${b===o.hl?"on":""}">${esc(b)}</span>`).join("")}</div>`:"";
+  const tabs=o.tabs?`<div class="ts">${o.tabs.map(t=>`<span>${esc(t)}</span>`).join("")}</div>`:"";
+  const fr=o.freeze||[];
+  const grid=o.cols?`<table><thead><tr>${o.cols.map(c=>`<th class="${fr.includes(c)?"fr":""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${Array.from({length:o.rows||4},(_,r)=>`<tr class="${r===1?"sel":""}">${o.cols.map((c,i)=>`<td class="${fr.includes(c)?"fr":""}">${o.data&&o.data[r]&&o.data[r][i]!==undefined?esc(o.data[r][i]):`<i style="width:${40+((r*7+i*13)%50)}%"></i>`}</td>`).join("")}</tr>`).join("")}</tbody></table>`:"";
+  const form=o.form?`<div class="fm">${o.form.map(f=>`<div><span>${esc(f)}</span><i></i></div>`).join("")}</div>`:"";
+  const dr=o.drawer?`<div class="dr">${o.drawer.map(h=>`<h6>${esc(h)}</h6><i style="width:90%"></i><i style="width:65%"></i>`).join("")}</div>`:"";
+  return `<div class="mk" aria-hidden="true"><div class="tb"><b>${esc(o.ref)}</b><span>${esc(NAME[o.ref]||o.ref)}</span></div>${cmd}${tabs}<div class="bd${o.drawer?"":" nd"}"><div>${grid}${form}</div>${dr}</div></div><div class="mkc">Example screen. The data is not real.</div>`;
+}
+const HELP=[
+ {id:"flow",t:"Workflow from start to finish",refs:[],mock:null,body:`
+  <p>VoucherFlow prepares entries from client files. It checks each entry. Then it posts the entry to TallyPrime, or it writes a file for Tally or Zoho Books. Every step goes into the audit trail.</p>
+  <h3>Do the work in this sequence</h3><ol>
+  <li>Open or create the client workspace in <span class="ref">C1</span>.</li>
+  <li>Connect TallyPrime in <span class="ref">S2</span>. Fetch the ledger list.</li>
+  <li>Import the files in <span class="ref">C2</span>: sales register, purchase register, GSTR-2B JSON and bank statements.</li>
+  <li>Map the GST ledgers in <span class="ref">C3</span>.</li>
+  <li>Review and post sales in <span class="ref">P1</span> and purchases in <span class="ref">P2</span>.</li>
+  <li>Reconcile purchases with GSTR-2B in <span class="ref">P3</span>.</li>
+  <li>Classify and post bank rows in <span class="ref">B1</span> and <span class="ref">B2</span>. Set opening balances in <span class="ref">B3</span>.</li>
+  <li>Send open questions to the client from <span class="ref">Q1</span>.</li>
+  <li>Approve or reject the rule proposals in <span class="ref">L2</span>.</li>
+  <li>Export the reports in <span class="ref">R1</span> to <span class="ref">R10</span>.</li></ol>
+  <h3>Keys</h3><ul><li><b>Ctrl+K</b>: go to a screen by name or code.</li><li><b>F1</b>: open the help for the screen that you use.</li><li><b>Arrow keys</b>: move between rows in a grid. <b>Space</b>: select the row.</li></ul>
+  <div class="warn">VoucherFlow does not post an entry that fails a check. Do not change the workspace file outside VoucherFlow. The audit chain shows such a change as a break.</div>`},
+ {id:"C1",t:"Clients",refs:["C1"],mock:{ref:"C1",cmd:["Create workspace","Load demo workspace"],form:["Client name","GSTIN","Financial year","Folder"]},body:`
+  <p>Each client has one workspace file (.vfw) for each financial year. The file holds the imported records, the rules, the postings and the audit trail.</p>
+  <h3>To create a workspace</h3><ol><li>Type the client name, the GSTIN and the financial year.</li><li>Click <b>Create workspace</b>.</li><li>Go to <span class="ref">C2</span> to import files.</li></ol>
+  <h3>To open a workspace</h3><ol><li>Click the card of the client.</li></ol>
+  <p>Click <b>Load demo workspace</b> to see all screens with sample data. The demo client is not real.</p>`},
+ {id:"C2",t:"Import files",refs:["C2"],mock:{ref:"C2",form:["What is it?","Bank ledger name in Tally"],cols:["#","Imported","Kind","File","Rows","Checks and notes"],rows:3},body:`
+  <p>Use this screen to bring files into the workspace. VoucherFlow keeps the SHA-256 hash of each file. R6 shows the hash later.</p>
+  <h3>To import a file</h3><ol><li>Select the type of file in <b>What is it?</b>.</li><li>For a bank statement, type the bank ledger name as it is in Tally.</li><li>Drop the file on the box, or click <b>Choose files</b>.</li><li>Read the result line. It shows the rows read, the rows skipped and the checks.</li></ol>
+  <h3>Messages</h3><ul>
+  <li><b>Same file again</b>: you imported this file before. Click <b>Skip</b>. Click <b>Import anyway</b> only if you deleted the earlier batch from the books.</li>
+  <li><b>Columns look swapped</b>: the running balance does not agree with the withdrawal and deposit columns. Look at the file. Click <b>Swap and import</b> if the column headings are wrong.</li>
+  <li><b>Opening balance taken from the first row</b>: make sure that the statement starts on the first day of the period. If not, set the opening balance in <span class="ref">B3</span>.</li></ul>
+  <p>File types: CSV, XLS, XLSX and ODS tables, and GSTR-1 or GSTR-2B JSON from the GST portal. PDF is not read in this version.</p>`},
+ {id:"C3",t:"Ledger map",refs:["C3"],mock:{ref:"C3",form:["Sales","Purchases","Output IGST","Output CGST","Output SGST","Input IGST","Input CGST","Input SGST"],cmd:["Save ledgers"],hl:"Save ledgers"},body:`
+  <p>VoucherFlow uses these ledger names in each voucher. The names must agree with the names in Tally.</p>
+  <ol><li>Fetch the ledger list in <span class="ref">S2</span>.</li><li>Select a Tally ledger for each line.</li><li>Click <b>Save ledgers</b>.</li></ol>
+  <p>The list below the form shows the names that the imported records use. A red mark shows a name that is not in Tally. Create the ledger in Tally, or change the name in VoucherFlow.</p>`},
+ {id:"P1",t:"Sales and purchases",refs:["P1","P2"],mock:{ref:"P1",cmd:["Post to Tally","Export Tally XML","Export for Zoho","Set ledger…"],hl:"Post to Tally",tabs:["To post","Blocked or rejected","Posted or exported","All"],cols:["Date","Doc no","Party","GSTIN","Taxable","Tax","Value"],freeze:["Value"],drawer:["Source","Voucher","Checks"]},body:`
+  <p>P1 shows the sales register. P2 shows the purchase register. Each row is one invoice or note.</p>
+  <h3>To post invoices</h3><ol><li>Select the rows. Use the box in the first column, or press Space.</li><li>Read the checks in the panel on the right. A red cross stops the posting.</li><li>Click <b>Post to Tally</b>. Read the summary. Click <b>Post</b>.</li><li>Read the result for each row: posted, rejected, blocked or duplicate.</li></ol>
+  <h3>Checks before each post</h3><ul><li>Debits are equal to credits.</li><li>IGST is not charged together with CGST and SGST. CGST is equal to SGST.</li><li>The invoice value is within ₹1 of taxable value plus tax. VoucherFlow puts the difference into round off.</li><li>The date is in the financial year.</li><li>The GSTIN check digit is correct.</li><li>The ledgers are in the Tally ledger list.</li><li>The document is not under reverse charge. Post reverse-charge entries by hand.</li></ul>
+  <h3>If Tally does not answer</h3><p>VoucherFlow writes the vouchers to an XML file in the outbox. Import that file in Tally. The status shows <b>exported</b>.</p>
+  <div class="warn">If the status is <b>unknown</b>, Tally received the request but did not reply. Do not post again. Look in the Tally Day Book. Then record the result in <span class="ref">R7</span>.</div>
+  <p>Posting the same invoice again gives <b>duplicate</b>. VoucherFlow does not send it to Tally.</p>`},
+ {id:"P3",t:"GSTR-2B reconciliation",refs:["P3"],mock:{ref:"P3",cmd:["Run reconciliation","Export R3"],hl:"Run reconciliation",tabs:["Needs action","Matched","All"],cols:["Bucket","Supplier","Books no","2B no","Books tax","2B tax","Diff"],freeze:["Diff"],data:[["MATCHED"],["PROPOSED"],["VALUE_DIFF"],["ONLY_2B"]],drawer:["Books","GSTR-2B","Decision"]},body:`
+  <p>This screen compares the purchase register with GSTR-2B. Import both files in <span class="ref">C2</span> first.</p>
+  <h3>To reconcile</h3><ol><li>Click <b>Run reconciliation</b>.</li><li>Open the <b>Needs action</b> tab.</li><li>Select a line. Compare the two sides in the panel.</li><li>Click a decision: <b>Accept match</b>, <b>Accept difference</b>, <b>Reject</b>, <b>Add to purchases (P2)</b> or <b>Raise query</b>.</li></ol>
+  <h3>Buckets</h3><ul>
+  <li><b>MATCHED</b>: GSTIN, invoice number, date and values agree.</li>
+  <li><b>PROPOSED</b>: the numbers are almost the same, for example one digit is different. A person must accept or reject it.</li>
+  <li><b>VALUE_DIFF</b>: the invoice is in both, but the values are different.</li>
+  <li><b>AMBIGUOUS</b>: two or more rows have the same key. VoucherFlow does not select one.</li>
+  <li><b>ONLY_2B</b> and <b>ONLY_BOOKS</b>: the invoice is on one side only.</li>
+  <li><b>NOT_CAPTURED</b>: the row has no invoice number.</li></ul>
+  <p>Set the tolerance for value and days in <span class="ref">S2</span>.</p>`},
+ {id:"P4",t:"GSTR-1 and GSTR-3B working",refs:["P4","R1","R2"],mock:{ref:"P4",cols:["Table","Description","Taxable","IGST","CGST","SGST"],data:[["3.1(a)"],["4A(3)"],["4A(5)"],["4B"]]},body:`
+  <p>This screen shows the GSTR-1 summary and the GSTR-3B tables from the imported records. Use it as a working paper. Do not file from it without review.</p>
+  <ul><li>GSTR-1 comes from the sales register, by section, type and rate.</li><li>Table 4 of GSTR-3B comes from GSTR-2B. The <b>Books</b> line shows the ITC in the purchase register for comparison.</li></ul>
+  <p>Export R1 and R2 from the Reports menu.</p>`},
+ {id:"B1",t:"Bank statement",refs:["B1"],mock:{ref:"B1",cmd:["Post to Tally","Export Tally XML","Set ledger…","Re-apply rules"],tabs:["All","Suspense","Flags","To post","Posted or exported"],cols:["Date","Narration","Ledger","Basis","Payment","Receipt","Balance"],freeze:["Balance"],data:[[0,0,"Power & Fuel","Rule 4"],[0,0,"Suspense","Unmatched"],[0,0,"Rent","Memory 3×"],[0,0,"Salary Payable","User"]],drawer:["Source","Classification","Set ledger"]},body:`
+  <p>Each bank row gets a ledger in this sequence: your rule, then memory, then the rule library (if on), then Suspense. The <b>Basis</b> column shows which one gave the ledger.</p>
+  <p>The Balance column stays on the right side of the grid when you scroll.</p>
+  <h3>To give a ledger to a row</h3><ol><li>Select the row.</li><li>Type the ledger in <b>Set ledger</b>. Select the voucher type.</li><li>Click <b>Save and teach</b>.</li></ol>
+  <p>Each change is a correction. When the same counterparty gets the same ledger 3 times, a proposal goes to <span class="ref">L2</span>.</p>
+  <h3>To post</h3><ol><li>Select the rows.</li><li>Click <b>Post to Tally</b>.</li></ol>
+  <div class="warn">VoucherFlow does not post a row with the Suspense ledger.</div>`},
+ {id:"B2",t:"Suspense groups",refs:["B2"],mock:{ref:"B2",form:["Ledger in Tally","Voucher type"],cols:["Date","Narration","Amount"],rows:3},body:`
+  <p>This screen groups the Suspense rows by the words that identify the counterparty.</p>
+  <ol><li>Type the ledger for the group.</li><li>Select the voucher type.</li><li>Click <b>Apply to</b>. All rows in the group get the ledger.</li></ol>
+  <p>Click <b>Query client</b> if you do not know the nature of the entries.</p>`},
+ {id:"B3",t:"Opening balances and statement checks",refs:["B3","R10"],mock:{ref:"B3",cols:["Bank ledger","Opening","Receipts","Payments","Closing (rows)","Closing (bank)","Difference"],data:[["HDFC CA 4471","24,01,906.10","11,59,842.30","24,18,866.00","11,42,882.40","11,42,882.40","0.00"]],rows:2,cmd:["Add bank account","Open R10"]},body:`
+  <p>The opening balance is the balance before the first row of the first statement. VoucherFlow takes it from the first row if you do not give it.</p>
+  <h3>To set an opening balance</h3><ol><li>Click <b>Edit</b> on the line of the bank.</li><li>Type the opening balance. For an overdraft, type a minus sign.</li><li>Type the date and the source, for example the audited balance sheet.</li><li>If the statement does not show a closing balance, type it.</li><li>Click <b>Save</b>.</li></ol>
+  <p>If the opening balance does not agree with the first row, the screen shows the difference. The first row also gets a flag.</p>
+  <h3>Statement checks</h3><ul><li><b>Balance check</b>: each running balance must agree with the row before it.</li><li><b>Flags</b>: repeated rows from an earlier import, and cash deposits of ₹2,00,000 or more.</li></ul>`},
+ {id:"Q1",t:"Query register",refs:["Q1","R5"],mock:{ref:"Q1",cmd:["New query","Export R5"],tabs:["Open","Answered","Closed","All"],cols:["#","Raised","Source","Date","Amount","Query","Status"]},body:`
+  <p>Use this register for questions to the client. You can raise a query from P1, P2, P3, B1 and B2.</p>
+  <ol><li>Click <b>Export R5</b>. Send the file to the client.</li><li>When the client replies, select the query. Type the reply. Set the status to answered or closed.</li></ol>`},
+ {id:"L1",t:"Rules, proposals and the library",refs:["L1","L2","L3"],mock:{ref:"L1",form:["Words in narration","Ledger","Voucher type","Direction"],cmd:["Test","Save rule"],hl:"Test",cols:["#","Pattern","Ledger","Direction","Rows"],rows:3},body:`
+  <h3>L1 Rules</h3><ol><li>Type the words that the narration contains. Separate options with |.</li><li>Type the ledger and select the direction.</li><li>Click <b>Test</b>. Read the rows that the rule will change.</li><li>Click <b>Save rule</b>.</li></ol>
+  <p>A word of 4 letters or fewer matches only as a full word. "RENT" does not match "CURRENT".</p>
+  <h3>L2 Proposals</h3><p>A proposal comes from 3 or more corrections for the same counterparty. At least 80% of them must give the same ledger.</p><ul><li><b>Approve as memory</b>: the ledger applies to this counterparty only.</li><li><b>Make it a rule</b>: you edit the words and save a rule.</li><li><b>Reject</b>: VoucherFlow does not propose it again for the same corrections.</li></ul>
+  <h3>L3 Rule library</h3><p>The library has common rules, for example bank charges and GST payments. It is off by default. Turn it on for each client.</p>`},
+ {id:"L4",t:"Learner health",refs:["L4"],mock:{ref:"L4",cols:["Test","Rows","Answered","Correct","Precision","Coverage"],data:[["Rules","12","9","9","100%","75%"],["Rules, memory","12","12","12","100%","100%"]],rows:2},body:`
+  <p>This screen shows how well VoucherFlow classifies bank rows. The calculation runs on this PC. It does not use an AI service.</p>
+  <ul><li><b>Coverage</b>: the share of rows that get a ledger without a person.</li><li><b>Replay test</b>: VoucherFlow classifies again the rows that a person classified. It compares the two results.</li><li><b>Rules</b>: the rows that each rule classified, and how many times a person changed the result.</li></ul>
+  <div class="warn">Review a rule that has 3 or more overrides and a precision of less than 80%. Change the words or turn the rule off in L1.</div>`},
+ {id:"S2",t:"Tally connection",refs:["S2"],mock:{ref:"S2",form:["Host","Port","Request encoding","Company"],cmd:["Save","Test connection","Fetch ledger list"],hl:"Test connection"},body:`
+  <h3>Prepare TallyPrime</h3><ol><li>Open TallyPrime and load the company.</li><li>Go to F1 Help, Settings, Connectivity.</li><li>Set TallyPrime to act as Server or Both. Set the port to 9000.</li></ol>
+  <h3>Connect</h3><ol><li>Type the host. Use localhost, or an office address such as 192.168.1.20.</li><li>Click <b>Save</b>. Click <b>Test connection</b>.</li><li>Click <b>Fetch ledger list</b>.</li></ol>
+  <p>VoucherFlow does not connect to an internet address. Use <b>Request encoding: UTF-16</b> if Tally shows wrong characters.</p>`},
+ {id:"S1",t:"GST portal, Zoho and the AI corner",refs:["S1","S3","S4"],mock:{ref:"S4",form:["Mode","Provider","Model","Endpoint"],cmd:["Save","Preview masking"],hl:"Preview masking"},body:`
+  <h3>S1 GST portal</h3><p>Download GSTR-2B and GSTR-1 JSON from the portal in your browser. Import the files in C2. Automatic portal access is off. It needs written permission.</p>
+  <h3>S3 Zoho</h3><p>VoucherFlow writes a journal file for Zoho Books in the outbox. Import the file in Zoho Books.</p>
+  <h3>S4 AI corner</h3><p>The AI is off by default. VoucherFlow does all checks and postings without AI.</p><ol><li>Select a mode. Type the provider, model and endpoint.</li><li>Type sample text. Click <b>Preview masking</b>.</li><li>Make sure that names, GSTIN, PAN, account numbers, UPI IDs, phone numbers and e-mail addresses show as masks.</li></ol>
+  <div class="warn">Do not type an API key into a file. VoucherFlow does not keep keys in the workspace.</div>`},
+ {id:"R",t:"Reports and the audit trail",refs:["R1","R2","R3","R4","R5","R6","R7","R8","R9"],mock:{ref:"R7",cmd:["Export XLSX"],hl:"Export XLSX",cols:["#","When","Target","Voucher","Status","Created","Errors","Key"],data:[[0,0,"tally",0,"posted"],[0,0,"tally",0,"rejected"],[0,0,"xml",0,"exported"],[0,0,"tally",0,"unknown"]]},body:`
+  <p>Each report shows the client, the user, the time and the head of the audit chain. Click <b>Export XLSX</b> to save the report in Downloads.</p>
+  <ul><li><b>R6 Import register</b>: each file, its hash, and the rows read and skipped.</li><li><b>R7 Posting register</b>: each attempt to post, with the answer from Tally. Use it if a client says that an entry was not passed, or was passed two times.</li><li><b>R8 Completeness</b>: records that are not in Tally yet, with the last reason.</li><li><b>R9 Audit trail</b>: each action. Click <b>Verify chain</b> to calculate each hash again.</li></ul>
+  <h3>To resolve an unknown result in R7</h3><ol><li>Look for the voucher in the Tally Day Book.</li><li>Click <b>Found in Tally</b> or <b>Not in Tally</b>.</li><li>Type how you checked. VoucherFlow records it in the audit trail.</li></ol>`},
+ {id:"R10",t:"Receipts and Payments statement",refs:["R10"],mock:{ref:"R10",cmd:["Export XLSX","Opening balances (B3)"],cols:["Particulars","Cash","HDFC CA 4471","Total"],data:[["A. Opening balance"],["B. Receipts"],["C. Payments"],["D. Closing balance"],["Difference (should be nil)"]],rows:5,freeze:["Particulars"]},body:`
+  <p>R10 shows, for each bank: the opening balance, the receipts and payments by ledger, and the closing balance. D = A + B − C.</p>
+  <ul><li>Suspense lines come last in each section. Resolve them in B2 before you use the statement.</li><li>Contra entries stay in receipts and payments. The Total column is gross.</li><li>The Cash column shows only the other side of bank contra entries. It is not a cash book.</li></ul>
+  <h3>Reconciliation</h3><p>For each bank, R10 compares the closing balance with the balance on the bank statement. The difference must be nil. A red figure shows a difference. Then do these steps:</p><ol><li>Make sure that the opening balance in B3 is correct.</li><li>Make sure that you imported all statements for the period.</li><li>Look at the balance breaks in B3.</li></ol>`},
+];
+function helpFor(ref){const h=HELP.find(x=>x.refs.includes(ref));return h?h.id:"flow";}
+SCREENS.H1=async v=>{
+  v.className="main page";let cur=CTX.help||"flow";
+  v.innerHTML=head("H1","How to use VoucherFlow","Press F1 on any screen to open its help.")+`<div class="pagebody"><div class="hl"><nav aria-label="Help topics">${HELP.map(h=>`<button data-h="${h.id}">${esc(h.t)}</button>`).join("")}</nav><article id="hart" tabindex="-1"></article></div></div>`;
+  const show=id=>{cur=id;CTX.help=id;const h=HELP.find(x=>x.id===id)||HELP[0];
+    v.querySelectorAll("[data-h]").forEach(b=>b.setAttribute("aria-current",b.dataset.h===h.id));
+    $("#hart").innerHTML=`<h2>${esc(h.t)}</h2>${h.refs.length?`<p>${h.refs.map(r=>`<a href="#" data-go="${r}" class="ref" style="text-decoration:none;color:inherit">${r}</a>`).join("")}</p>`:""}${h.mock?mk(h.mock):""}${h.body}`;
+    $("#hart").querySelectorAll("[data-go]").forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.go);});};
+  v.querySelectorAll("[data-h]").forEach(b=>b.onclick=()=>show(b.dataset.h));show(cur);
 };
 
 async function addQuery(source,ref,dt,amt,text){
@@ -713,13 +899,13 @@ SCREENS.S2=async v=>{
   v.className="main page";const m=S.meta;
   v.innerHTML=head("S2","Tally connection","TallyPrime's HTTP server on this PC or the office network")+`<div class="pagebody">
   <section class="sec"><div><h2>Where Tally listens</h2><div class="lead">In TallyPrime: F1 Help → Settings → Connectivity → Client/Server configuration. Set TallyPrime to act as Server or Both, port 9000. Load the client's company.</div></div>
-   <div class="form"><div class="f"><label>Host</label><input id="th" value="${esc(m.tally_host)}"><div class="hint">localhost, or an office address such as 192.168.1.20. Internet addresses are refused.</div></div><div class="f"><label>Port</label><input id="tp" value="${esc(m.tally_port)}" inputmode="numeric"></div>
+   <div class="form"><div class="f"><label>Host</label><input id="th" value="${esc(m.tally_host)}"><div class="hint">localhost, or an office address such as 192.168.1.20. Internet addresses are refused.</div></div><div class="f"><label>Port</label><input id="tp" value="${esc(m.tally_port)}" inputmode="numeric"></div><div class="f"><label>Request encoding</label><select id="te"><option value="utf8"${m.tally_encoding!=="utf16"?" selected":""}>UTF-8</option><option value="utf16"${m.tally_encoding==="utf16"?" selected":""}>UTF-16 (Tally default)</option></select><div class="hint">Use UTF-16 if Tally shows wrong characters for the rupee sign or for ledger names in an Indian language.</div></div>
    <div class="f full"><label>Company name exactly as in Tally</label><input id="tc" value="${esc(m.tally_company)}" list="cl"><datalist id="cl"></datalist></div>
    <div class="f full row"><button class="btn pri" id="ts">Save</button><button class="btn" id="tt">Test connection</button><button class="btn" id="tl">Fetch ledger list</button>${m.tally_ledgers_n?`<button class="btn" id="tx">Forget ledger list</button>`:""}</div><div class="full" id="tres"></div></div></section>
   <section class="sec"><div><h2>Ledger list</h2></div><div class="box">${m.tally_ledgers_n?`${m.tally_ledgers_n} ledgers fetched on ${esc(m.tally_ledgers_ts)}. The checker refuses vouchers that name a ledger not in this list.`:"Not fetched. Without it, ledger names are checked by Tally itself when you post, and a wrong name comes back as a rejection in R7."}</div></section>
   <section class="sec"><div><h2>Matching tolerances</h2><div class="lead">Used by P3.</div></div><div class="form"><div class="f"><label>Value tolerance (paise)</label><input id="tv" value="${esc(m.tol_value)}" inputmode="numeric"></div><div class="f"><label>Date window (days)</label><input id="td" value="${esc(m.tol_days)}" inputmode="numeric"></div><div class="f"><button class="btn" id="tsv">Save tolerances</button></div></div></section>
   <section class="sec"><div><h2>How posting behaves</h2></div><ul class="ctl"><li><b>One</b>Each voucher goes in its own request, so each gets its own answer in R7.</li><li><b>Twice</b>A voucher with the same idempotency key already posted is not sent again.</li><li><b>Silent</b>No answer: the record is marked unknown. Check the Day Book and resolve it in R7 before posting again.</li><li><b>Offline</b>Tally not reachable: the vouchers are written to an XML file in the outbox and recorded as exported.</li></ul></section></div>`;
-  $("#ts").onclick=async()=>{if(await run(()=>api("/api/settings",{tally_host:$("#th").value,tally_port:$("#tp").value,tally_company:$("#tc").value}),"Saved"))refresh();};
+  $("#ts").onclick=async()=>{if(await run(()=>api("/api/settings",{tally_host:$("#th").value,tally_port:$("#tp").value,tally_company:$("#tc").value,tally_encoding:$("#te").value}),"Saved"))refresh();};
   $("#tsv").onclick=async()=>{if(await run(()=>api("/api/settings",{tol_value:$("#tv").value,tol_days:$("#td").value}),"Saved"))refresh();};
   $("#tt").onclick=async()=>{$("#tres").innerHTML='<div class="msg">Asking Tally…</div>';const r=await run(()=>api("/api/tally/test",{}));if(!r)return;
     if(r.ok){CTX.tally=r.companies.length?"connected":"no company";$("#tres").innerHTML=`<div class="msg">TallyPrime answered. Companies open: ${r.companies.map(esc).join(", ")||"none"}.</div>`;$("#cl").innerHTML=r.companies.map(c=>`<option value="${esc(c)}">`).join("");}
@@ -737,7 +923,7 @@ SCREENS.S4=async v=>{
   v.className="main page";const m=S.meta;
   v.innerHTML=head("S4","AI corner","Optional help with bank narrations and document reading. Off by default for every client.")+`<div class="pagebody">
   <section class="sec"><div><h2>AI for this client</h2><div class="lead">AI may suggest; it never posts. Every suggestion shows "AI n%" as its basis and waits for a person.</div></div><div><div class="seg" id="mode">${[["off","Off"],["local","Local model"],["cloud","Cloud, masked"]].map(([k,l])=>`<button data-m="${k}" aria-pressed="${m.ai_mode===k}">${l}</button>`).join("")}</div></div></section>
-  <div id="aiOn" class="${m.ai_mode==="off"?"locked":""}">
+  <div class="${m.ai_mode==="off"?"locked":""}">
   <section class="sec"><div><h2>Provider</h2><div class="lead">Any provider you choose. The key is not stored in the workspace.</div></div><div class="form">
    <div class="f"><label>Provider</label><select id="prov">${["Anthropic (Claude)","OpenAI","Google Gemini","Azure OpenAI","OpenAI-compatible endpoint","Ollama (local)"].map(p=>`<option${p===m.ai_provider?" selected":""}>${p}</option>`).join("")}</select></div>
    <div class="f"><label>Model</label><input id="mdl" value="${esc(m.ai_model)}" placeholder="model name"></div>
@@ -765,17 +951,18 @@ function dl(id){const a=document.createElement("a");a.href=`/api/report?id=${id}
 async function repInto(el,id){
   const r=await api("/api/report?id="+id);
   el.innerHTML=r.sheets.map(s=>{const tot=new Map(s.totals);
-    return `<h3>${esc(s.title)}</h3><div class="scroll"><table class="plain"><thead><tr>${s.headers.map((h,i)=>`<th class="${s.rows[0]&&typeof s.rows[0][i]==="object"?"num":""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${s.rows.map(row=>`<tr>${row.map(c=>typeof c==="object"?`<td class="num">${c.m!==undefined?inr(c.m):c.n}</td>`:`<td title="${esc(c)}">${esc(/^\d{4}-\d\d-\d\d$/.test(c)?dmy(c):/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(c)?dmy(c.slice(0,10))+c.slice(10):c)}</td>`).join("")}</tr>`).join("")||`<tr><td colspan="${s.headers.length}">No records.</td></tr>`}${s.totals.length&&s.rows.length?`<tr class="t">${s.headers.map((h,i)=>i===0?`<td>Total (${s.rows.length})</td>`:tot.has(i)?`<td class="num">${inr(tot.get(i))}</td>`:"<td></td>").join("")}</tr>`:""}</tbody></table></div>`;}).join("");
+    return `<h3>${esc(s.title)}</h3><div class="scroll"><table class="plain"><thead><tr>${s.headers.map((h,i)=>`<th class="${s.rows.some(r=>r[i]&&typeof r[i]==="object"&&(r[i].m!==undefined||r[i].n!==undefined))?"num":""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${s.rows.map(row=>`<tr>${row.map(c=>c===null?"<td></td>":typeof c==="object"?(c.m===undefined&&c.n===undefined?`<td><b>${esc(c.b)}</b></td>`:`<td class="num${c.x?" xdiff":""}">${c.m!==undefined?(c.b||c.x?`<b>${inr(c.m)}</b>`:inr(c.m)):c.n}</td>`):`<td title="${esc(c)}">${esc(/^\d{4}-\d\d-\d\d$/.test(c)?dmy(c):/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(c)?dmy(c.slice(0,10))+c.slice(10):c)}</td>`).join("")}</tr>`).join("")||`<tr><td colspan="${s.headers.length}">No records.</td></tr>`}${s.totals.length&&s.rows.length?`<tr class="t">${s.headers.map((h,i)=>i===0?`<td>Total (${s.rows.length})</td>`:tot.has(i)?`<td class="num">${inr(tot.get(i))}</td>`:"<td></td>").join("")}</tr>`:""}</tbody></table></div>`;}).join("");
   return r;
 }
 const RDESC={R1:"Outward supplies by section, type and rate, with the document list",R2:"3.1(a), 4A and 4B from imported records, with ITC per books for comparison",R3:"Reconciliation buckets and every line, with remarks",R4:"Bank rows by ledger and by how each was classified",R5:"Every query raised, with replies",
  R6:"Every file brought into VoucherFlow: when, by whom, SHA-256 of the file, rows read and skipped, and how many of its records are now posted",
  R7:"Every attempt to post or export: Tally's own answer (created, altered, errors), the voucher XML hash and the idempotency key. Use it when a client says an entry was never passed, or was passed twice.",
- R8:"Imported against posted, by batch, and the list of records not in Tally with the last reason",R9:"Every action in this workspace, each entry chained to the one before by SHA-256"};
-["R1","R2","R3","R4","R5","R6","R7","R8","R9"].forEach(id=>{SCREENS[id]=async v=>{
+ R8:"Imported against posted, by batch, and the list of records not in Tally with the last reason",R9:"Every action in this workspace, each entry chained to the one before by SHA-256",
+ R10:"Opening balance, receipts and payments by ledger, and closing balance for each bank. Each closing balance is compared with the balance on the bank statement. Set opening balances in B3."};
+["R1","R2","R3","R4","R5","R6","R7","R8","R9","R10"].forEach(id=>{SCREENS[id]=async v=>{
   v.className="main page";
-  v.innerHTML=head(id,NAME[id],esc(RDESC[id]))+`<div class="cmd"><button class="btn pri" id="xx">Export XLSX</button>${id==="R9"?'<button class="btn" id="vf">Verify chain</button>':""}<span class="why">Arial; 14 pt headings, 12 pt body; client, user, time and audit-chain head on every sheet</span></div><div class="pagebody"><div class="rep"><div id="unk"></div><div class="metaline" id="ml"></div><div id="rb">Loading…</div></div></div>`;
-  $("#xx").onclick=()=>dl(id);
+  v.innerHTML=head(id,NAME[id],esc(RDESC[id]))+`<div class="cmd"><button class="btn pri" id="xx">Export XLSX</button>${id==="R9"?'<button class="btn" id="vf">Verify chain</button>':""}${id==="R10"?'<button class="btn" id="ob">Opening balances (B3)</button>':""}<span class="why">Arial; 14 pt headings, 12 pt body; client, user, time and audit-chain head on every sheet</span></div><div class="pagebody"><div class="rep"><div id="unk"></div><div class="metaline" id="ml"></div><div id="rb">Loading…</div></div></div>`;
+  $("#xx").onclick=()=>dl(id);if(id==="R10")$("#ob").onclick=()=>go("B3");
   if(id==="R9")$("#vf").onclick=async()=>{const r=await run(()=>api("/api/audit/verify"));if(r)dlg("Audit chain",r.ok?`<p>Intact: ${r.entries} entries, each hash recomputed from the entry and the one before.</p>`:`<p style="color:var(--open)">Broken at entry ${r.broken_at}. An entry was changed or removed outside VoucherFlow.</p>`);};
   if(id==="R7"){const P=(await api("/api/postings")).filter(p=>p.status==="unknown");
     if(P.length)$("#unk").innerHTML=`<h3>Unknown results to resolve</h3>${P.map(p=>`<div class="msg warn">Posting #${p.id} · ${esc(p.ts)} · ${esc(p.voucher_type)} ${esc(p.voucher_no)} · ${esc(p.party)} · ${inr(p.amount)}<div class="acts"><button class="btn" data-r="${p.id}" data-s="posted">Found in Tally</button><button class="btn" data-r="${p.id}" data-s="not_posted">Not in Tally</button></div></div>`).join("")}`;
@@ -804,7 +991,7 @@ function palette(){
   list.onclick=e=>{const a=e.target.closest("a");if(a){close();go(a.dataset.r);}};inp.onblur=()=>setTimeout(close,150);draw();inp.focus();
 }
 $("#qk").onfocus=e=>{e.target.blur();palette();};
-document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();palette();}});
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();palette();}if(e.key==="F1"){e.preventDefault();CTX.help=helpFor(CUR);go("H1");}});
 
 (async()=>{applyLook();if(!TOKEN){document.body.innerHTML='<div class="empty" style="padding:80px"><h3>Start VoucherFlow from its program file</h3>This page opens with a session key. Run VoucherFlow.exe again.</div>';return;}
   try{await refresh();}catch(e){document.body.innerHTML=`<div class="empty" style="padding:80px"><h3>VoucherFlow is not running</h3>${esc(e.message)}</div>`;return;}

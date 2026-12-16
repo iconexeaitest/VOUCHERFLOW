@@ -1,10 +1,10 @@
-# VoucherFlow prototype 0.1.0
+# VoucherFlow prototype 0.2.0
 
 A working prototype of the auditor's posting desk for TallyPrime. It runs as one Windows program (`VoucherFlow.exe`, about 5 MB) and keeps everything on the PC.
 
 ## Run it
 
-1. Unzip `VoucherFlow-0.1.0-win64.zip` into any folder.
+1. Unzip `VoucherFlow-0.2.0-win64.zip` into any folder.
 2. Double-click `VoucherFlow.exe`.
    - A small console window opens and stays open while you work.
    - The app opens in a Microsoft Edge app window, or in your default browser if Edge is not installed.
@@ -35,9 +35,10 @@ The menu runs in this order:
 | Posting | P1 sales, P2 purchases, P3 GSTR-2B reconciliation, P4 GSTR-1 & 3B working |
 | Bank entries | B1 statement, B2 suspense groups, B3 statement checks |
 | Queries | Q1 |
-| Learning rules | L1 rules, L2 proposals, L3 library |
+| Learning rules | L1 rules, L2 proposals, L3 library, L4 learner health |
 | Settings | S1 GST portal, S2 Tally, S3 Zoho, S4 AI corner |
-| Reports | R1–R9 |
+| Reports | R1–R10 (R10 Receipts & Payments) |
+| Help | H1 how to use VoucherFlow (F1 opens the topic for the current screen) |
 
 Press Ctrl+K to jump to any screen by reference or name.
 
@@ -49,6 +50,7 @@ Press Ctrl+K to jump to any screen by reference or name.
 | **R7 Posting register** | Every attempt to post or export: who and when, the target, voucher type, reference, party, amount, and the status (posted, rejected, blocked, duplicate, unknown, exported). It also holds Tally's own answer (created, altered, errors, line error), the voucher XML hash, the idempotency key, and the outbox file name and hash. |
 | **R8 Completeness** | Per batch: imported, posted to Tally, exported, rejected, blocked, unknown and never attempted, by count and value. A second sheet lists every record not in Tally, with the last reason. |
 | **R9 Audit trail** | Every action, hash-chained. **Verify chain** recomputes the chain and names the first entry that was altered. |
+| **R10 Receipts & Payments** | For each bank: A opening, B receipts and C payments by ledger, D closing = A + B − C. Each closing is compared with the balance on the bank statement; a difference shows in red. Cash column from contra entries only (not a cash book). Opening balances are set in B3, or taken from the first statement row. |
 
 Every XLSX export uses Arial, with 14 pt headings and 12 pt body text. Each sheet carries the client, GSTIN, FY, the user, the time, and the head hash of the audit chain. The export itself is written to the audit trail with its own SHA-256.
 

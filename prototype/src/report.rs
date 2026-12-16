@@ -3,10 +3,15 @@
 
 use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Workbook};
 
+#[derive(Clone)]
 pub enum Cell {
     T(String),
     M(i64), // paise
     N(i64),
+    B(String), // bold text (section heads, totals)
+    MB(i64),   // bold money (subtotals)
+    MX(i64),   // money that needs attention (non-zero difference)
+    E,         // empty
 }
 
 pub struct Sheet {
@@ -16,6 +21,8 @@ pub struct Sheet {
     pub widths: Vec<f64>,
     pub rows: Vec<Vec<Cell>>,
     pub totals: Vec<usize>, // column indexes to total (money columns)
+    /// Statement layout (R10): freeze the particulars column and skip the autofilter.
+    pub freeze_cols: u16,
 }
 
 pub fn xlsx(meta: &[(&str, String)], sheets: &[Sheet]) -> Result<Vec<u8>, String> {
@@ -33,6 +40,9 @@ pub fn xlsx(meta: &[(&str, String)], sheets: &[Sheet]) -> Result<Vec<u8>, String
         .set_align(FormatAlign::Top);
     let money = Format::new().set_font_name("Arial").set_font_size(12).set_num_format("[>=10000000]##\\,##\\,##\\,##0.00;[>=100000]##\\,##\\,##0.00;##,##0.00");
     let money_t = money.clone().set_bold().set_border_top(FormatBorder::Thin).set_border_bottom(FormatBorder::Double);
+    let bold = body.clone().set_bold();
+    let money_b = money.clone().set_bold().set_border_top(FormatBorder::Thin);
+    let money_x = money.clone().set_bold().set_font_color(Color::RGB(0xB3261E)).set_background_color(Color::RGB(0xFBE9E7));
     let tot_l = Format::new().set_font_name("Arial").set_font_size(12).set_bold().set_border_top(FormatBorder::Thin).set_border_bottom(FormatBorder::Double);
     for s in sheets {
         let ws = wb.add_worksheet();
@@ -63,22 +73,26 @@ pub fn xlsx(meta: &[(&str, String)], sheets: &[Sheet]) -> Result<Vec<u8>, String
                         ws.write_number_with_format(rr, col, *p as f64 / 100.0, &money)
                     }
                     Cell::N(n) => ws.write_number_with_format(rr, col, *n as f64, &body),
+                    Cell::B(t) => ws.write_string_with_format(rr, col, t, &bold),
+                    Cell::MB(p) => ws.write_number_with_format(rr, col, *p as f64 / 100.0, &money_b),
+                    Cell::MX(p) => ws.write_number_with_format(rr, col, *p as f64 / 100.0, &money_x),
+                    Cell::E => continue,
                 }
                 .map_err(|e| e.to_string())?;
             }
         }
         let last = hr + s.rows.len() as u32;
-        if !s.rows.is_empty() {
+        if !s.rows.is_empty() && s.freeze_cols == 0 {
             ws.autofilter(hr, 0, last, s.headers.len() as u16 - 1).map_err(|e| e.to_string())?;
         }
         if !s.totals.is_empty() {
             let tr = last + 1;
-            ws.write_string_with_format(tr, 0, &format!("Total ({} rows)", s.rows.len()), &tot_l).map_err(|e| e.to_string())?;
+            ws.write_string_with_format(tr, 0, format!("Total ({} rows)", s.rows.len()), &tot_l).map_err(|e| e.to_string())?;
             for i in &s.totals {
                 ws.write_number_with_format(tr, *i as u16, sums[*i] as f64 / 100.0, &money_t).map_err(|e| e.to_string())?;
             }
         }
-        ws.set_freeze_panes(hr + 1, 0).map_err(|e| e.to_string())?;
+        ws.set_freeze_panes(hr + 1, s.freeze_cols).map_err(|e| e.to_string())?;
         ws.set_landscape();
         ws.set_print_fit_to_pages(1, 0);
         ws.set_repeat_rows(hr, hr).map_err(|e| e.to_string())?;
