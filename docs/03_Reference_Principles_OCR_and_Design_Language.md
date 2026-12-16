@@ -203,3 +203,81 @@ ARW shows a Python desktop app can also run without a network port (pywebview `j
 3. Income-tax Act 2025 section map and thresholds for FY 2026-27 into `rules/it/2026-27.toml`, verified against the enacted text.
 4. Portal-route gate (P17) written into the requirements before any 2B download feature is built.
 5. Review of the mock with two article assistants on a real statement: can they classify 50 rows without the mouse?
+
+---
+
+## 7. Design revision 2 (16-12-2026): decisions from the review of the first mock
+
+| # | Decision | Applied as |
+|---|---|---|
+| D7.1 | Ink tinted to aubergine: **kept** | Tokens unchanged |
+| D7.2 | Binding strip on the window's left edge in **off-white**, not the accent | `--bind` #FBFAF9 (light) / #E9E4E7 (dark), 5 px, with a 1 px line on its inner edge so it reads on white. The accent now appears only on working lines (active item, header rule, primary button, stamp). |
+| D7.3 | **Balance always visible; minimum sideways scroll** | Auto-fit with frozen panes (below) |
+| D7.4 | Menu order: Client data → Posting (sales, purchases) → Bank entries → Queries → Learning rules → Settings (GST portal automation, Tally, Zoho, AI corner) → Reports | Index letters follow the order: **C, P, B, Q, L, S, R** |
+| D7.5 | AI corner: any provider the user chooses; redaction and anonymity controls appear once AI is on | Screen S4 in the mock |
+| D7.6 | Lightweight in the way Zoho Books is light, but better for an auditor | Principles below |
+
+### 7.1 Index (side menu)
+
+| Letter | Group | Items |
+|---|---|---|
+| C | Client data | C1 Client profile · C2 Client folder · C3 Masters from Tally |
+| P | Posting | P1 Sales · P2 Purchases · P3 GSTR-2B vs purchases · P4 Posting queue |
+| B | Bank entries | B1… one per account · BRS vs Tally |
+| Q | Queries | Q1 Client query register |
+| L | Learning rules | L1 Rules for this client · L2 Rule proposals · L3 Precedents |
+| S | Settings | S1 GST portal automation · S2 Tally connection · S3 Zoho connection · S4 AI corner |
+| R | Reports | R1 GSTR-1 working · R2 GSTR-3B working · R3 Receipts & payments · R4 Working-paper bundle · R5 Audit trail |
+
+Placement calls I made where the brief was silent (change any):
+- GSTR-2B reconciliation sits under **Posting** (P3), because purchases are reconciled before they post.
+- The GSTR-1 and GSTR-3B working papers sit under **Reports** (R1, R2).
+- JSON-to-Tally import is not a separate item. A GSTR-1 or 2B JSON dropped on Import lands in P1 or P2 as documents, and posts from there.
+
+### 7.2 Auto-fit and frozen panes (grid rule for every screen)
+
+1. **Frozen left:** row number, tickmark and date. **Frozen right:** the running Balance, or the screen's key total column (difference in P3, tax in R1/R2). Header row frozen at the top, totals row at the bottom.
+2. Every column carries a minimum width, an ideal width and a priority. On every resize:
+   (a) if the minimum widths do not fit, drop the lowest-priority columns first (UTR/ref, then counterparty, then basis, then voucher type) and **show them in the evidence panel** for the selected row; core columns (narration, ledger, amounts) never drop;
+   (b) spare width goes first to ideal widths, then to the flexible columns (narration 3 : ledger 2).
+3. Sideways scroll appears only when even the core columns cannot fit (below about 1100 px with the panel open). The frozen columns then stay in place, and a soft edge appears on the side that has content hidden.
+4. A note under the grid says what happened ("Moved to the evidence panel: UTR / Ref, Counterparty"), so nothing disappears silently.
+5. "Hide evidence" gives the grid the panel's width. Dropped columns then come back automatically.
+
+### 7.3 Lightweight, Zoho-style, but better
+
+Taken from Zoho Books' lightness: one search box for everything (Ctrl+K), one "+ Import file" entry point, generous row height by default (30 px; Compact 25 px), light rules instead of boxes, and settings laid out as label-left / controls-right sections.
+
+Better for an auditor:
+- Every screen has a working-paper reference and a sign-off line.
+- Every figure leads to its source row and file hash.
+- The classification basis is visible on every row.
+- Disabled actions say why they are disabled.
+- AI use is visible in the top bar at all times.
+- Totals are ruled the way a working paper is ruled.
+
+### 7.4 AI corner (S4)
+
+- **Mode per client:** Off (rules and memory only) / Local model only / Cloud service, masked. The top bar shows the mode at all times.
+- **Provider:** Anthropic, OpenAI, Google Gemini, Mistral, Azure OpenAI, any OpenAI-compatible endpoint, or local Ollama.
+  - The user types the model name; VoucherFlow assumes none.
+  - Endpoints must be https, or `http://localhost` for a local model.
+  - The key is kept in Windows Credential Manager, never in the `.vfw` file.
+  - "Test connection" sends a fixed sentence with no client data.
+- **Uses**, switchable one by one: ledger suggestion, PDF field reading, recon difference explanation, query drafting. The fixed "never" line covers posting, tax maths, matching, approval and amount changes.
+- **Redaction table** (shown when AI is on):
+  - Client name and GSTIN are never sent.
+  - PAN, and the PAN inside a GSTIN, is replaced by a token.
+  - Account numbers keep the last 4 digits.
+  - UPI IDs are replaced by a token, keeping the bank handle.
+  - Names of individuals are replaced by a token.
+  - Company and vendor names are sent as is, because they are needed for classification; this can be switched to tokens.
+  - Phone numbers, e-mails and Aadhaar-like numbers are removed.
+  - Amounts are sent as is, or rounded to a band.
+  - UTR, cheque and reference numbers are removed.
+  - A **live preview** shows a real row as stored on this PC beside what would be sent.
+- **Records:** time, use, model, rows, payload hash and outcome (accepted / overridden) are kept in the tamper-evident chain and exported with R5. A processor-register reminder (DPDP) stays on the page.
+
+### 7.5 Mock
+
+`design/VoucherFlow_UI_mock_B1_Bank.html` (v2) covers B1 Bank, S1 GST portal automation and S4 AI corner. The other index items open a placeholder. Resize the window to watch columns move to the evidence panel. Scroll sideways at a narrow width to see the frozen panes.
