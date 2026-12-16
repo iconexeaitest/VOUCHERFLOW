@@ -363,6 +363,18 @@ pub struct Doc {
     pub rcm: bool,
     pub itc_avl: bool,
     pub ledger: String,
+    /// GSTR-1 section (b2b, b2cl, b2cs, exp, cdnr, cdnur, at, atadj, hsn, docs, or an amendment)
+    pub sec: String,
+    pub hsn: String,
+    pub qty: f64,
+    pub uqc: String,
+    /// GSTR-2B return period (MMYYYY) of a portal document
+    pub period: String,
+    /// original document number of an amendment
+    pub orig: String,
+    pub note: String,
+    /// per-rate lines as JSON: [[hsn, rate, taxable, igst, cgst, sgst, cess, qty, uqc], ...]
+    pub lines: String,
 }
 
 pub const REG_FIELDS: &[(&str, &[&str], bool)] = &[
@@ -381,6 +393,9 @@ pub const REG_FIELDS: &[(&str, &[&str], bool)] = &[
     ("total", &["invoicevalue", "total", "grossamount", "invoiceamount", "billamount", "totalamount", "val", "grosstotal"], false),
     ("ledger", &["ledger", "salesledger", "purchaseledger", "accountledger"], false),
     ("rcm", &["reversecharge", "rcm", "rchrg"], false),
+    ("hsn", &["hsn", "hsncode", "hsnsac", "sac", "hsnsc", "hsnsaccode"], false),
+    ("qty", &["qty", "quantity"], false),
+    ("uqc", &["uqc", "unit", "uom"], false),
 ];
 
 pub fn read_register(name: &str, bytes: &[u8]) -> Result<(Vec<Doc>, Vec<String>), String> {
@@ -432,13 +447,22 @@ pub fn read_register(name: &str, bytes: &[u8]) -> Result<(Vec<Doc>, Vec<String>)
             rcm: matches!(get(r, "rcm").trim().to_uppercase().as_str(), "Y" | "YES" | "TRUE"),
             itc_avl: true,
             ledger: get(r, "ledger").trim().to_string(),
+            hsn: get(r, "hsn").trim().to_string(),
+            qty: get(r, "qty").trim().replace(',', "").parse().unwrap_or(0.0),
+            uqc: get(r, "uqc").trim().to_uppercase(),
+            ..Default::default()
         };
         if d.total == 0 {
             d.total = d.taxable + d.igst + d.cgst + d.sgst + d.cess;
         }
+        d.lines = line_json(&d);
         out.push(d);
     }
     Ok((merge_rate_lines(out), skipped))
+}
+
+fn line_json(d: &Doc) -> String {
+    serde_json::json!([[d.hsn, d.rate, d.taxable, d.igst, d.cgst, d.sgst, d.cess, d.qty, d.uqc]]).to_string()
 }
 
 /// One invoice reported as several lines (one per rate) becomes one document; rates are joined.
@@ -460,6 +484,13 @@ fn merge_rate_lines(docs: Vec<Doc>) -> Vec<Doc> {
                 o.sgst += d.sgst;
                 o.cess += d.cess;
                 o.total += d.total;
+                o.qty += d.qty;
+                let mut l: Vec<Value> = serde_json::from_str(&o.lines).unwrap_or_default();
+                l.extend(serde_json::from_str::<Vec<Value>>(&d.lines).unwrap_or_default());
+                o.lines = Value::Array(l).to_string();
+                if !d.hsn.is_empty() && !o.hsn.split('+').any(|h| h == d.hsn) {
+                    o.hsn = if o.hsn.is_empty() { d.hsn.clone() } else { format!("{}+{}", o.hsn, d.hsn) };
+                }
                 if !d.rate.is_empty() && !o.rate.split('+').any(|r| r == d.rate) {
                     o.rate = if o.rate.is_empty() { d.rate } else { format!("{}+{}", o.rate, d.rate) };
                 }
@@ -509,7 +540,7 @@ pub fn detect_json(v: &Value) -> Option<&'static str> {
             }
         }
     }
-    if root.get("b2cs").is_some() || root.get("cdnr").and_then(|x| x.as_array()).map(|a| a.first().and_then(|c| c.get("nt")).is_some()).unwrap_or(false) {
+    if ["b2cs", "b2cl", "exp", "hsn", "doc_issue", "at", "txpd", "cdnur", "b2ba", "b2csa"].iter().any(|k| root.get(*k).is_some()) || root.get("cdnr").and_then(|x| x.as_array()).map(|a| a.first().and_then(|c| c.get("nt")).is_some()).unwrap_or(false) {
         return Some("gstr1");
     }
     if root.get("cdnr").is_some() {
@@ -574,7 +605,8 @@ pub fn read_gstr2b(v: &Value) -> (Vec<Doc>, Vec<String>, String) {
                     total: amt_json(d.get("val")),
                     rcm: d.get("rev").and_then(|x| x.as_str()) == Some("Y"),
                     itc_avl: d.get("itcavl").and_then(|x| x.as_str()) != Some("N"),
-                    ledger: String::new(),
+                    period: period.clone(),
+                    ..Default::default()
                 };
                 if doc.taxable == 0 && doc.total == 0 {
                     notes.push(format!("{} {}: zero value, skipped", ctin, doc.doc_no));
@@ -588,41 +620,178 @@ pub fn read_gstr2b(v: &Value) -> (Vec<Doc>, Vec<String>, String) {
 }
 
 /// GSTR-1: B2B invoices (document level). B2CS is summary data and is reported, not posted.
+fn js<'a>(v: &'a Value, k: &str) -> &'a str {
+    v.get(k).and_then(|x| x.as_str()).unwrap_or("")
+}
+fn arr(v: &Value, k: &str) -> Vec<Value> {
+    v.get(k).and_then(|x| x.as_array()).cloned().unwrap_or_default()
+}
+
+/// Per-item lines of a portal invoice in the register's line format.
+fn item_lines(d: &Value) -> String {
+    let lines: Vec<Value> = d
+        .get("itms")
+        .and_then(|a| a.as_array())
+        .map(|a| {
+            a.iter()
+                .map(|it| {
+                    let x = it.get("itm_det").unwrap_or(it);
+                    let r = x.get("rt").map(|r| r.to_string()).unwrap_or_default();
+                    serde_json::json!(["", r, amt_json(x.get("txval")).max(amt_json(x.get("ad_amt"))), amt_json(x.get("iamt")), amt_json(x.get("camt")), amt_json(x.get("samt")), amt_json(x.get("csamt")), 0.0, ""])
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Value::Array(lines).to_string()
+}
+
+/// One portal document (invoice or note) from a GSTR-1 section.
+fn g1_doc(sec: &str, ctin: &str, pos: &str, d: &Value) -> Doc {
+    let note = sec.starts_with("cdn");
+    let ntty = js(d, "ntty");
+    let ntty = if ntty.is_empty() { js(d, "typ") } else { ntty };
+    let no = [js(d, "inum"), js(d, "nt_num"), js(d, "ntnum")].into_iter().find(|x| !x.is_empty()).unwrap_or("").to_string();
+    let dt = [js(d, "idt"), js(d, "nt_dt"), js(d, "ntdt")].into_iter().find(|x| !x.is_empty()).and_then(date).unwrap_or_default();
+    let p = if js(d, "pos").is_empty() { pos.to_string() } else { js(d, "pos").to_string() };
+    Doc {
+        gstin: ctin.to_uppercase(),
+        doc_no: no,
+        doc_date: dt,
+        doc_type: if note { if ntty == "D" { "DBN" } else { "CRN" } } else { "INV" }.into(),
+        pos: p,
+        rate: rates(d),
+        taxable: sum_items(d, "_none", "txval"),
+        igst: sum_items(d, "_none", "iamt"),
+        cgst: sum_items(d, "_none", "camt"),
+        sgst: sum_items(d, "_none", "samt"),
+        cess: sum_items(d, "_none", "csamt"),
+        total: amt_json(d.get("val")),
+        rcm: js(d, "rchrg") == "Y",
+        itc_avl: true,
+        sec: sec.into(),
+        orig: [js(d, "oinum"), js(d, "ont_num"), js(d, "ontnum")].into_iter().find(|x| !x.is_empty()).unwrap_or("").to_string(),
+        lines: item_lines(d),
+        ..Default::default()
+    }
+}
+
+/// GSTR-1 (or GSTR-1A) download. Returns documents with their section in `sec`:
+/// invoice sections can be posted; summaries (b2cs, at, atadj, hsn, docs) and amendments are kept for the working papers.
 pub fn read_gstr1(v: &Value) -> (Vec<Doc>, Vec<String>) {
     let root = unwrap_env(v);
-    let mut out = vec![];
+    let mut out: Vec<Doc> = vec![];
     let mut notes = vec![];
-    for sup in root.get("b2b").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
-        let ctin = sup.get("ctin").and_then(|x| x.as_str()).unwrap_or("").to_uppercase();
-        for d in sup.get("inv").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
-            let doc = Doc {
-                src_row: out.len() + 1,
-                gstin: ctin.clone(),
-                party: String::new(),
-                doc_no: d.get("inum").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                doc_date: d.get("idt").and_then(|x| x.as_str()).and_then(date).unwrap_or_default(),
-                doc_type: "INV".into(),
-                pos: d.get("pos").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                rate: rates(&d),
-                taxable: sum_items(&d, "_none", "txval"),
-                igst: sum_items(&d, "_none", "iamt"),
-                cgst: sum_items(&d, "_none", "camt"),
-                sgst: sum_items(&d, "_none", "samt"),
-                cess: sum_items(&d, "_none", "csamt"),
-                total: amt_json(d.get("val")),
-                rcm: d.get("rchrg").and_then(|x| x.as_str()) == Some("Y"),
-                itc_avl: true,
-                ledger: String::new(),
-            };
-            if doc.taxable == 0 && doc.total == 0 {
-                continue;
+    for sec in ["b2b", "b2ba", "cdnr", "cdnra"] {
+        let lk = if sec.starts_with("b2b") { "inv" } else { "nt" };
+        for sup in arr(root, sec) {
+            for d in arr(&sup, lk) {
+                out.push(g1_doc(sec, js(&sup, "ctin"), "", &d));
             }
-            out.push(doc);
         }
     }
-    if let Some(b2cs) = root.get("b2cs").and_then(|x| x.as_array()) {
-        notes.push(format!("B2CS: {} summary lines kept for the GSTR-1 working, not posted as vouchers", b2cs.len()));
+    for sec in ["b2cl", "b2cla"] {
+        for g in arr(root, sec) {
+            for d in arr(&g, "inv") {
+                out.push(g1_doc(sec, "", js(&g, "pos"), &d));
+            }
+        }
     }
+    for sec in ["exp", "expa"] {
+        for g in arr(root, sec) {
+            for d in arr(&g, "inv") {
+                let mut x = g1_doc(sec, "", "96", &d);
+                x.note = js(&g, "exp_typ").to_string();
+                out.push(x);
+            }
+        }
+    }
+    for sec in ["cdnur", "cdnura"] {
+        for d in arr(root, sec) {
+            let mut x = g1_doc(sec, "", "", &d);
+            x.note = js(&d, "typ").to_string();
+            out.push(x);
+        }
+    }
+    for sec in ["b2cs", "b2csa"] {
+        for d in arr(root, sec) {
+            out.push(Doc {
+                pos: js(&d, "pos").into(),
+                rate: d.get("rt").map(|r| r.to_string()).unwrap_or_default(),
+                taxable: amt_json(d.get("txval")),
+                igst: amt_json(d.get("iamt")),
+                cgst: amt_json(d.get("camt")),
+                sgst: amt_json(d.get("samt")),
+                cess: amt_json(d.get("csamt")),
+                doc_type: "SUM".into(),
+                sec: sec.into(),
+                note: js(&d, "sply_ty").into(),
+                ..Default::default()
+            });
+        }
+    }
+    for (sec, key) in [("at", "at"), ("atadj", "txpd")] {
+        for g in arr(root, key) {
+            for it in arr(&g, "itms") {
+                out.push(Doc {
+                    pos: js(&g, "pos").into(),
+                    rate: it.get("rt").map(|r| r.to_string()).unwrap_or_default(),
+                    taxable: amt_json(it.get("ad_amt")),
+                    igst: amt_json(it.get("iamt")),
+                    cgst: amt_json(it.get("camt")),
+                    sgst: amt_json(it.get("samt")),
+                    cess: amt_json(it.get("csamt")),
+                    doc_type: "SUM".into(),
+                    sec: sec.into(),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    if let Some(h) = root.get("hsn") {
+        for (part, key) in [("", "data"), ("B2B", "hsn_b2b"), ("B2C", "hsn_b2c")] {
+            for it in arr(h, key) {
+                out.push(Doc {
+                    hsn: js(&it, "hsn_sc").into(),
+                    uqc: js(&it, "uqc").into(),
+                    qty: it.get("qty").and_then(|q| q.as_f64()).unwrap_or(0.0),
+                    rate: it.get("rt").map(|r| r.to_string()).unwrap_or_default(),
+                    taxable: amt_json(it.get("txval")),
+                    igst: amt_json(it.get("iamt")),
+                    cgst: amt_json(it.get("camt")),
+                    sgst: amt_json(it.get("samt")),
+                    cess: amt_json(it.get("csamt")),
+                    doc_type: "SUM".into(),
+                    sec: "hsn".into(),
+                    note: part.into(),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    if let Some(di) = root.get("doc_issue") {
+        for g in arr(di, "doc_det") {
+            for it in arr(&g, "docs") {
+                out.push(Doc {
+                    doc_no: js(&it, "from").into(),
+                    orig: js(&it, "to").into(),
+                    qty: it.get("totnum").and_then(|q| q.as_f64()).unwrap_or(0.0),
+                    doc_type: "SUM".into(),
+                    sec: "docs".into(),
+                    note: format!("nature {}; cancelled {}", g.get("doc_num").map(|x| x.to_string()).unwrap_or_default(), it.get("cancel").map(|x| x.to_string()).unwrap_or_default()),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    out.retain(|d| !(d.taxable == 0 && d.total == 0 && d.sec != "docs" && d.sec != "hsn"));
+    for (i, d) in out.iter_mut().enumerate() {
+        d.src_row = i + 1;
+    }
+    let mut by: std::collections::BTreeMap<&str, usize> = Default::default();
+    for d in &out {
+        *by.entry(d.sec.as_str()).or_default() += 1;
+    }
+    notes.push(format!("Sections read: {}", by.iter().map(|(k, n)| format!("{k} {n}")).collect::<Vec<_>>().join(", ")));
     (out, notes)
 }
 
@@ -680,4 +849,37 @@ mod tests {
         assert_eq!(pan_of("A\u{c0}AAAAAAAAAAAA"), "");
         assert_eq!(pan_of("27AAPFU0939F1ZV"), "AAPFU0939F");
     }
+}
+
+#[cfg(test)]
+mod props {
+    use super::*;
+    use proptest::prelude::*;
+    proptest! {
+        /// Any amount written with Indian grouping reads back to the same paise.
+        #[test]
+        fn amount_round_trip(p in -1_000_000_000_000i64..1_000_000_000_000) {
+            let s = crate::money(p);
+            prop_assert_eq!(amt(&s), Some(p));
+        }
+        #[test]
+        fn date_never_panics(s in "\\PC{0,24}") { let _ = date(&s); }
+        #[test]
+        fn gstin_never_panics(s in "\\PC{0,20}") { let _ = gstin_ok(&s); let _ = pan_of(&s); }
+    }
+
+    /// Frozen 1,000-row statement (tools/gen_bank_1000.py): reading and classification must not drift.
+    #[test]
+    fn frozen_bank_set() {
+        let b = include_bytes!("../tests/data/bank_1000.csv");
+        let r = read_bank("bank_1000.csv", b, false).unwrap();
+        assert_eq!(r.rows.len(), 1000);
+        assert!(r.balance_breaks.is_empty(), "{:?}", &r.balance_breaks[..r.balance_breaks.len().min(5)]);
+        assert!(!r.looks_swapped);
+        let lib = r.rows.iter().filter(|x| crate::classify::resolve(&x.narr, x.debit > 0, &[], &[], true).basis == "Library").count();
+        let flagged = r.rows.iter().filter(|x| { let (m, _) = crate::bankx::mode_utr(&x.narr, &x.reference); !crate::bankx::flags(&x.date, &x.narr, x.debit, x.credit, &m).is_empty() }).count();
+        assert_eq!((lib, flagged), (FROZEN_LIB, FROZEN_FLAGGED), "classifier or flags changed on the frozen set");
+    }
+    const FROZEN_LIB: usize = 631;
+    const FROZEN_FLAGGED: usize = 282;
 }

@@ -95,6 +95,36 @@ pub fn ledger_master_xml(name: &str, parent: &str, gstin: &str) -> String {
     )
 }
 
+/// GST state names by GSTIN state code, as TallyPrime spells them.
+pub fn state_name(code: &str) -> &'static str {
+    match code {
+        "01" => "Jammu & Kashmir", "02" => "Himachal Pradesh", "03" => "Punjab", "04" => "Chandigarh", "05" => "Uttarakhand",
+        "06" => "Haryana", "07" => "Delhi", "08" => "Rajasthan", "09" => "Uttar Pradesh", "10" => "Bihar", "11" => "Sikkim",
+        "12" => "Arunachal Pradesh", "13" => "Nagaland", "14" => "Manipur", "15" => "Mizoram", "16" => "Tripura", "17" => "Meghalaya",
+        "18" => "Assam", "19" => "West Bengal", "20" => "Jharkhand", "21" => "Odisha", "22" => "Chhattisgarh", "23" => "Madhya Pradesh",
+        "24" => "Gujarat", "26" => "Dadra & Nagar Haveli and Daman & Diu", "27" => "Maharashtra", "29" => "Karnataka", "30" => "Goa",
+        "31" => "Lakshadweep", "32" => "Kerala", "33" => "Tamil Nadu", "34" => "Puducherry", "35" => "Andaman & Nicobar Islands",
+        "36" => "Telangana", "37" => "Andhra Pradesh", "38" => "Ladakh", "97" => "Other Territory", _ => "",
+    }
+}
+
+/// Party ledger with GST registration details and bill-wise on. Writes both the TallyPrime 3+ dated
+/// lists (LEDGSTREGDETAILS, LEDMAILINGDETAILS) and the older single tags, so either release reads it.
+pub fn party_master_xml(name: &str, parent: &str, gstin: &str, state_code: &str) -> String {
+    let st = state_name(state_code);
+    let reg = if gstin.is_empty() { "Unregistered/Consumer" } else { "Regular" };
+    let g = if gstin.is_empty() { String::new() } else { format!("<PARTYGSTIN>{}</PARTYGSTIN>", xe(gstin)) };
+    let gl = if gstin.is_empty() { String::new() } else { format!("<GSTIN>{}</GSTIN>", xe(gstin)) };
+    format!(
+        "<LEDGER NAME=\"{n}\" ACTION=\"Create\"><NAME.LIST><NAME>{n}</NAME></NAME.LIST><PARENT>{p}</PARENT><ISBILLWISEON>Yes</ISBILLWISEON><COUNTRYOFRESIDENCE>India</COUNTRYOFRESIDENCE><LEDSTATENAME>{st}</LEDSTATENAME><GSTREGISTRATIONTYPE>{reg}</GSTREGISTRATIONTYPE>{g}\
+<LEDGSTREGDETAILS.LIST><APPLICABLEFROM>20170701</APPLICABLEFROM><GSTREGISTRATIONTYPE>{reg}</GSTREGISTRATIONTYPE><PLACEOFSUPPLY>{st}</PLACEOFSUPPLY>{gl}</LEDGSTREGDETAILS.LIST>\
+<LEDMAILINGDETAILS.LIST><APPLICABLEFROM>20170701</APPLICABLEFROM><MAILINGNAME>{n}</MAILINGNAME><STATE>{st}</STATE><COUNTRY>India</COUNTRY></LEDMAILINGDETAILS.LIST></LEDGER>",
+        n = xe(name),
+        p = xe(parent),
+        st = xe(st)
+    )
+}
+
 // ---------------------------------------------------------------- builders
 
 pub struct Cfg {
@@ -369,6 +399,76 @@ pub fn ledgers(host: &str, port: &str, company: &str, utf16: bool) -> Result<Vec
         .collect())
 }
 
+/// A voucher as Tally holds it, read back over XML.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct TallyVch {
+    pub date: String,
+    pub number: String,
+    pub vtype: String,
+    pub reference: String,
+    pub narration: String,
+    /// (ledger, amount in paise; Tally sign: negative = debit)
+    pub entries: Vec<(String, Paise)>,
+}
+
+impl TallyVch {
+    /// Debit total in paise.
+    pub fn amount(&self) -> Paise {
+        self.entries.iter().filter(|e| e.1 < 0).map(|e| -e.1).sum()
+    }
+}
+
+/// Vouchers in a date range, read with an inline TDL collection. Voucher collections follow the
+/// period in SVFROMDATE and SVTODATE; filtering is done here, not in TDL, to keep the request plain.
+pub fn vouchers_req(company: &str, from: &str, to: &str) -> String {
+    let comp = if company.is_empty() { String::new() } else { format!("<SVCURRENTCOMPANY>{}</SVCURRENTCOMPANY>", xe(company)) };
+    format!(
+        "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>VFVouchers</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>{comp}<SVFROMDATE>{f}</SVFROMDATE><SVTODATE>{t}</SVTODATE></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME=\"VFVouchers\" ISMODIFY=\"No\"><TYPE>Voucher</TYPE><FETCH>Date, VoucherNumber, VoucherTypeName, Reference, Narration, AllLedgerEntries.LedgerName, AllLedgerEntries.Amount</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>",
+        f = crate::parse::tally_date(from),
+        t = crate::parse::tally_date(to)
+    )
+}
+
+fn amt_tally(x: &str) -> Paise {
+    crate::parse::amt(x.trim()).unwrap_or(0)
+}
+
+pub fn parse_vouchers(raw: &str) -> Vec<TallyVch> {
+    let vr = Regex::new(r"(?s)<VOUCHER\b[^>]*>(.*?)</VOUCHER>").unwrap();
+    let er = Regex::new(r"(?s)<(ALLLEDGERENTRIES|LEDGERENTRIES)\.LIST\b[^>]*>(.*?)</(ALLLEDGERENTRIES|LEDGERENTRIES)\.LIST>").unwrap();
+    let tag = |s: &str, t: &str| Regex::new(&format!(r"(?s)<{t}\b[^>]*>(.*?)</{t}>")).unwrap().captures(s).map(|c| unxe(c[1].trim())).unwrap_or_default();
+    vr.captures_iter(raw)
+        .map(|c| {
+            let body = &c[1];
+            let head = er.replace_all(body, "");
+            let d = tag(&head, "DATE");
+            TallyVch {
+                date: if d.len() == 8 { format!("{}-{}-{}", &d[0..4], &d[4..6], &d[6..8]) } else { d },
+                number: tag(&head, "VOUCHERNUMBER"),
+                vtype: tag(&head, "VOUCHERTYPENAME"),
+                reference: tag(&head, "REFERENCE"),
+                narration: tag(&head, "NARRATION"),
+                entries: er.captures_iter(body).map(|e| (tag(&e[2], "LEDGERNAME"), amt_tally(&tag(&e[2], "AMOUNT")))).collect(),
+            }
+        })
+        .collect()
+}
+
+pub fn vouchers(host: &str, port: &str, company: &str, from: &str, to: &str, utf16: bool) -> Result<Vec<TallyVch>, String> {
+    let raw = post_raw(host, port, &vouchers_req(company, from, to), 120, utf16)?;
+    Ok(parse_vouchers(&raw))
+}
+
+/// Read-back match: same type, same debit total, and the same number, reference or narration.
+pub fn find_voucher<'a>(list: &'a [TallyVch], v: &Voucher) -> Option<&'a TallyVch> {
+    list.iter().find(|t| {
+        t.date == v.date
+            && t.vtype.eq_ignore_ascii_case(&v.vtype)
+            && t.amount() == v.amount()
+            && ((!v.number.is_empty() && t.number == v.number) || (!v.reference.is_empty() && t.reference == v.reference) || (!v.narration.is_empty() && t.narration == v.narration))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,6 +543,39 @@ mod tests {
         assert_eq!((r.created, r.errors), (1, 0));
         let r = parse_resp("<RESPONSE><CREATED>0</CREATED><ERRORS>1</ERRORS><LINEERROR>Ledger &apos;X&apos; does not exist!</LINEERROR></RESPONSE>");
         assert_eq!(r.line_error, "Ledger 'X' does not exist!");
+    }
+    #[test]
+    fn read_back_parses_collection() {
+        let raw = "<ENVELOPE><BODY><DATA><COLLECTION><VOUCHER REMOTEID=\"x\" VCHTYPE=\"Purchase\"><DATE TYPE=\"Date\">20260418</DATE><VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME><VOUCHERNUMBER>12</VOUCHERNUMBER><REFERENCE>SLC/101</REFERENCE><NARRATION>x</NARRATION><ALLLEDGERENTRIES.LIST><LEDGERNAME>Shree Lakshmi Cotton</LEDGERNAME><AMOUNT>118000.00</AMOUNT></ALLLEDGERENTRIES.LIST><ALLLEDGERENTRIES.LIST><LEDGERNAME>Purchases</LEDGERNAME><AMOUNT>-100000.00</AMOUNT></ALLLEDGERENTRIES.LIST><ALLLEDGERENTRIES.LIST><LEDGERNAME>Input CGST</LEDGERNAME><AMOUNT>-9000.00</AMOUNT></ALLLEDGERENTRIES.LIST><ALLLEDGERENTRIES.LIST><LEDGERNAME>Input SGST</LEDGERNAME><AMOUNT>-9000.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>";
+        let v = parse_vouchers(raw);
+        assert_eq!(v.len(), 1);
+        assert_eq!((v[0].date.as_str(), v[0].reference.as_str(), v[0].amount()), ("2026-04-18", "SLC/101", 11800000));
+        let (mine, _) = build_doc(&doc("purchase"), &cfg());
+        assert!(find_voucher(&v, &mine.unwrap()).is_some());
+    }
+    #[test]
+    fn party_master_has_gst_details() {
+        let x = party_master_xml("Gokul & Co", "Sundry Debtors", "33AAGFG1102N1ZR", "33");
+        assert!(x.contains("<LEDSTATENAME>Tamil Nadu</LEDSTATENAME>") && x.contains("<GSTIN>33AAGFG1102N1ZR</GSTIN>") && x.contains("Gokul &amp; Co"));
+        assert!(party_master_xml("Walk-in", "Sundry Debtors", "", "33").contains("Unregistered"));
+    }
+    #[test]
+    fn golden_vouchers_unchanged() {
+        // Golden files: the exact XML sent to Tally. A change here is a change in what reaches the books.
+        let (p, _) = build_doc(&doc("purchase"), &cfg());
+        let mut d = doc("sales");
+        d.ledger = "Sales".into();
+        d.doc_no = "KSM/0412".into();
+        let (sv, _) = build_doc(&d, &cfg());
+        let b = BankIn { account: "HDFC Bank CA 4471".into(), date: "2026-04-12".into(), narr: "UPI rent".into(), reference: "".into(), debit: 8500000, credit: 0, ledger: "Rent".into(), vtype: "Payment".into() };
+        let (bv, _) = build_bank(&b, &cfg());
+        for (name, x) in [("purchase", p.unwrap().to_xml()), ("sales", sv.unwrap().to_xml()), ("bank_payment", bv.unwrap().to_xml())] {
+            let path = format!("{}/tests/golden/{name}.xml", env!("CARGO_MANIFEST_DIR"));
+            match std::fs::read_to_string(&path) {
+                Ok(g) => assert_eq!(g.trim(), x, "{name} voucher XML changed; review, then delete {path} to re-record"),
+                Err(_) => std::fs::write(&path, &x).unwrap(),
+            }
+        }
     }
     #[test]
     fn host_check_is_strict() {

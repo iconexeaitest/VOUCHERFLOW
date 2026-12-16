@@ -98,3 +98,10 @@ VF-Core is not a chat bot. It is a small set of deterministic workers with one o
 | DPDP Act 2023 | Purpose limitation; data minimisation; reasonable security safeguards. | Learning stays in the client's workspace. Masking before any model call. No cross-client data. |
 | EU AI Act (principles) | Human oversight, transparency, logging, accuracy measurement. | L2 approval; basis on every row; R9 chain; L4 metrics. |
 | ISACA AI audit guidance | Governance, model inventory, performance monitoring, change control. | Rule origin and history; L4 as the monitor; the eval gate before a learner change ships. |
+
+## 6. Status at 0.3.0
+
+- **Similarity worker: built.** Suspense rows get the ledger of confirmed rows with 60% or more token overlap; basis "Similar n%".
+- **Rule ageing: built.** A rule is suspended when fewer than 60% of 5 or more decisions kept it, or when it has not matched for 180 days.
+- **Model worker (F7): built.** Masked prompt with an amount band; the answer must name a ledger on the allow-list (party ledgers excluded) with confidence 0.5 or more. Every call goes to `ai_log` and the audit chain. Posting stays blocked until a person confirms.
+- **Split proposals: not built.**

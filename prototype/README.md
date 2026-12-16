@@ -1,10 +1,10 @@
-# VoucherFlow prototype 0.2.0
+# VoucherFlow 0.3.0
 
-A working prototype of the auditor's posting desk for TallyPrime. It runs as one Windows program (`VoucherFlow.exe`, about 5 MB) and keeps everything on the PC.
+A working prototype of the auditor's posting desk for TallyPrime. It runs as one Windows program (`VoucherFlow.exe`, about 8 MB) and keeps everything on the PC.
 
 ## Run it
 
-1. Unzip `VoucherFlow-0.2.0-win64.zip` into any folder.
+1. Run `VoucherFlow-0.3.0-setup.exe` (per-user install, no admin rights, Start-menu shortcut), or unzip `VoucherFlow-0.3.0-win64.zip` into any folder.
 2. Double-click `VoucherFlow.exe`.
    - A small console window opens and stays open while you work.
    - The app opens in a Microsoft Edge app window, or in your default browser if Edge is not installed.
@@ -21,9 +21,22 @@ A working prototype of the auditor's posting desk for TallyPrime. It runs as one
 |---|---|
 | One workspace per client and year | `%LOCALAPPDATA%\VoucherFlow\clients\*.vfw` (SQLite) |
 | XML and Zoho files written for import | `%LOCALAPPDATA%\VoucherFlow\outbox\<workspace>\` |
+| Files waiting to be imported | `%LOCALAPPDATA%\VoucherFlow\inbox\<workspace>\` (imported files move to `done\`) |
+| Snapshot backups (last 30) | `%LOCALAPPDATA%\VoucherFlow\backups\<workspace>\` |
+| Vendor letters | `%LOCALAPPDATA%\VoucherFlow\outbox\<workspace>\letters_<time>\` |
+| AI key, Zoho secret and refresh token | Windows Credential Manager, target `VoucherFlow/<name>`; never in a file |
 | Session details for a second launch | `%LOCALAPPDATA%\VoucherFlow\instance.json` |
 
-To back up a client, copy its `.vfw` file. The audit trail, the posting register and the import register all travel inside it.
+VoucherFlow backs up the workspace before each posting batch. S5 also has **Back up now** and **Restore as a copy**. The audit trail, the posting register and the import register all travel inside the `.vfw` file.
+
+### Custom file formats
+
+| File | What it holds |
+|---|---|
+| `.vfw` | One client-year workspace (SQLite). |
+| `.vfwp` | Working papers: every report in XLSX and PDF, the sign-offs, and a manifest with the SHA-256 of each file. |
+| `.vfrules` | Learned rules, with a SHA-256 over the rules. A changed file is refused on import. |
+| `.vfq` | Query pack for the client (XLSX). The client types replies; import the file in C2 to record them in Q1. |
 
 ## Guide and build status
 
@@ -42,8 +55,8 @@ The menu runs in this order:
 | Bank entries | B1 statement, B2 suspense groups, B3 statement checks |
 | Queries | Q1 |
 | Learning rules | L1 rules, L2 proposals, L3 library, L4 learner health |
-| Settings | S1 GST portal, S2 Tally, S3 Zoho, S4 AI corner |
-| Reports | R1–R10 (R10 Receipts & Payments) |
+| Settings | S1 GST portal, S2 Tally, S3 Zoho, S4 AI corner, S5 sign-off & backups |
+| Reports | R1–R15: R10 Receipts & Payments, R11 GSTR-1 tables & JSON, R12 3B set-off & tie, R13 ITC schedule & letters, R14 bank auditor flags, R15 bank reconciliation. Every report exports to XLSX and PDF. |
 | Help | H1 how to use VoucherFlow (F1 opens the topic for the current screen) |
 
 Press Ctrl+K to jump to any screen by reference or name.
@@ -62,46 +75,54 @@ Every XLSX export uses Arial, with 14 pt headings and 12 pt body text. Each shee
 
 **Using them in a dispute.** "That entry was never passed": R6 proves the record was imported, and R7 shows Tally's answer, either CREATED 1 or the exact rejection. "It was passed twice": VoucherFlow refuses to send a voucher whose idempotency key is already posted, and R7 records the refused attempt as `duplicate`.
 
-## What is real and what is not, in this prototype
+## What is built and what is not
 
-**Real:**
-- Import of CSV, XLS, XLSX and ODS bank statements and sales or purchase registers, with header detection by synonyms. GSTR-2B and GSTR-1 JSON are read as well.
-- Bank balance-continuity check, and a repeat-import check by file hash.
-- Pre-post checker:
-  - debits equal credits, to the paisa;
-  - IGST against CGST/SGST by state;
-  - invoice value equals taxable value plus tax, within ₹1, with any difference posted to round-off;
-  - date inside the FY;
-  - GSTIN check digit;
-  - ledgers present in Tally, once the ledger list has been fetched.
-- Posting to TallyPrime one voucher per request, with Tally's answer parsed. Already-posted vouchers are refused. A timeout is held as *unknown* until someone resolves it. If Tally cannot be reached, the vouchers go to the outbox.
-- GSTR-2B reconciliation passes P1–P5. A key shared by two rows is marked *ambiguous* and never guessed. A P5 match is only proposed.
-- Bank classification in the order rule → memory → library → Suspense. Short keywords match whole words only.
-- The learner: three or more consistent corrections create a proposal, and a person approves it.
-- Queries, reports, XLSX export, the hash-chained audit trail, and the redaction preview.
+**Built:**
+- Import of CSV, XLS, XLSX and ODS statements and registers (with HSN, quantity and UQC), GSTR-1, GSTR-1A and GSTR-2B JSON, PDF bank statements with a text layer (also with a password), `.vfrules` and `.vfq`. Inbox folder with **Scan inbox now**.
+- Pre-post checker: debits equal credits, IGST against CGST/SGST by state, invoice value within ₹1 (round-off), date inside the FY, GSTIN check digit, ledgers present in Tally, period lock, paired contra rows, and AI or similar-row suggestions not yet confirmed.
+- Posting to TallyPrime one voucher per request with an idempotency key; *unknown* results held; outbox fallback. Party masters with GSTIN, state and bill-wise details. **Verify postings** reads each voucher back from Tally.
+- Zoho Books API (OAuth refresh token, chart of accounts, journals), with a journal file when the API is not set up or fails.
+- GSTR-2B reconciliation P1–P5; R13 ITC schedule (17(5) keyword screen, 180-day test), carry-forward, vendor letters.
+- R11 GSTR-1 tables and upload JSON; R12 3B set-off under Rule 88A and the three-way tie.
+- Bank: mode, UTR and UPI ID; auditor flags (40A(3), 269ST, 269SS, round sums, Sunday, TDS thresholds); contra pairing; bank book from Tally and R15 BRS.
+- Learner: proposals, similar-row suggestions, rule ageing, and masked AI suggestions that a person must confirm. Each AI call is logged.
+- S5 sign-off by a second person, period lock, backups, `.vfwp` working papers.
 
 **Not built yet:**
-- Zoho Books API: S3 writes a journal file instead.
-- Cloud or local AI calls: S4 stores the choice and shows the masking, but sends nothing.
-- PDF and OCR import.
-- Reverse-charge vouchers: listed, not posted.
+- OCR for scanned PDFs; per-bank presets; split proposals; a background folder watcher.
+- Workspace encryption (SQLCipher); roles tied to Windows logins; code signing and an updater; the Tauri shell.
+- Reverse-charge vouchers: listed and paid in cash in R12, not posted.
 - GST portal automation: gated off by design.
-- Workspace encryption (SQLCipher) and keys in Windows Credential Manager: planned for the product build.
+- Proof in a real TallyPrime company: see `docs/08_Tally_Proof_Kit.md`.
 
 ## Security in the prototype
 
 - The server binds to 127.0.0.1 on a random port.
 - Every API call needs a session token. The token is passed in the URL fragment, so it never reaches a log.
 - The Host header is checked, which blocks DNS rebinding. Cross-origin POSTs are refused.
-- A strict Content-Security-Policy is set, and the app makes no external requests: fonts are embedded.
+- A strict Content-Security-Policy is set and fonts are embedded. The app calls out only to an AI provider or Zoho Books that you set up in S3 or S4, over HTTPS. The AI gets masked text only.
 - Tally hosts are limited to this PC and private network ranges.
-- No secret is stored anywhere.
+- Secrets go to Windows Credential Manager, never to the workspace or a file.
 
 ## Build from source
 
 ```bash
 cargo test
 ```
+
+```bash
+cargo clippy --all-targets -- -D warnings
+```
+
+```bash
+cargo deny check licenses bans sources
+```
+
+```bash
+python3 tests/api_test.py
+```
+
+The API test starts the app with stand-ins for Tally (`tests/faketally.py`) and for the AI and Zoho services (`tests/fakeservices.py`), and runs 68 checks. With the app running, `node tests/ui_test.js` opens every screen in a browser. `python3 tools/sbom.py` writes a CycloneDX SBOM. `makensis installer/voucherflow.nsi` builds the installer.
 
 ```bash
 cargo build --release --target x86_64-pc-windows-gnu

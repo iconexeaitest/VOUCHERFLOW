@@ -1,0 +1,46 @@
+name: ci
+on:
+  push:
+    paths: ["prototype/**", ".github/workflows/ci.yml"]
+  pull_request:
+    paths: ["prototype/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: prototype
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo install cargo-deny --locked
+      - run: cargo deny check licenses bans sources
+      - run: python3 tools/sbom.py sbom.cdx.json
+      - name: API end-to-end
+        run: |
+          pip install openpyxl
+          cargo build --release --locked
+          python3 tests/api_test.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: prototype/sbom.cdx.json
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: prototype
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voucherflow-exe
+          path: prototype/target/release/voucherflow.exe

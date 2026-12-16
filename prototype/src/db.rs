@@ -45,14 +45,42 @@ CREATE TABLE IF NOT EXISTS query(
 CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS signoff(
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL, preparer TEXT NOT NULL, reviewer TEXT NOT NULL, period_to TEXT, scope TEXT,
+  chain_head TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0, note TEXT);
+CREATE TABLE IF NOT EXISTS ai_log(
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, provider TEXT, model TEXT, bank_id INTEGER,
+  prompt_sha256 TEXT, masked TEXT, answer TEXT, outcome TEXT);
+CREATE TABLE IF NOT EXISTS tally_book(
+  id INTEGER PRIMARY KEY, pulled TEXT NOT NULL, account TEXT NOT NULL, vdate TEXT, vno TEXT, vtype TEXT, reference TEXT, narr TEXT, amount INTEGER);
 "#;
+
+/// Columns added after 0.2.0: (table, column, type). ALTER fails harmlessly when a column exists.
+const ADDED: &[(&str, &str, &str)] = &[
+    ("correction", "from_basis", "TEXT"),
+    ("doc", "sec", "TEXT"),
+    ("doc", "hsn", "TEXT"),
+    ("doc", "qty", "REAL"),
+    ("doc", "uqc", "TEXT"),
+    ("doc", "period", "TEXT"),
+    ("doc", "orig", "TEXT"),
+    ("doc", "note", "TEXT"),
+    ("doc", "lines", "TEXT"),
+    ("bank", "mode", "TEXT"),
+    ("bank", "utr", "TEXT"),
+    ("bank", "vpa", "TEXT"),
+    ("bank", "aflag", "TEXT"),
+    ("bank", "pair_id", "INTEGER"),
+    ("rule", "note", "TEXT"),
+];
 
 pub fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {
     let c = Connection::open(path)?;
     c.busy_timeout(std::time::Duration::from_secs(5))?;
     c.execute_batch(SCHEMA)?;
-    // workspaces made by 0.1.0 lack this column; the error on newer files is expected
-    let _ = c.execute("ALTER TABLE correction ADD COLUMN from_basis TEXT", []);
+    for (t, col, ty) in ADDED {
+        let _ = c.execute(&format!("ALTER TABLE {t} ADD COLUMN {col} {ty}"), []);
+    }
     Ok(c)
 }
 
@@ -132,6 +160,13 @@ pub const META_DEFAULTS: &[(&str, &str)] = &[
     ("ai_endpoint", ""),
     ("accent", "orange"),
     ("theme", "light"),
+    ("lock_date", ""),
+    ("g3b_filed", ""),
+    ("zoho_org", ""),
+    ("zoho_region", "in"),
+    ("zoho_client_id", ""),
+    ("zoho_api_base", ""),
+    ("zoho_accounts_base", ""),
 ];
 
 pub fn ensure_meta(c: &Connection) -> rusqlite::Result<()> {

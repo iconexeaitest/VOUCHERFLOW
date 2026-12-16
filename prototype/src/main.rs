@@ -2,12 +2,19 @@
 //! Edge app window. Every API call carries a per-session token; the Host header is checked.
 //! Data lives in %LOCALAPPDATA%\VoucherFlow: one SQLite workspace (.vfw) per client.
 
+mod ai;
+mod bankx;
 mod classify;
+mod cred;
 mod db;
+mod gst;
 mod parse;
+mod pdf;
+mod pdfbank;
 mod recon;
 mod report;
 mod tally;
+mod v3;
 
 use parse::Paise;
 use report::{Cell, Sheet};
@@ -178,6 +185,12 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         }
     }
     let lower = name.to_lowercase();
+    if lower.ends_with(".vfrules") {
+        return v3::import_rules(app, body);
+    }
+    if lower.contains(".vfq") {
+        return v3::import_vfq(app, body);
+    }
     let mut notes: Vec<String> = vec![];
     let mut skipped: Vec<String> = vec![];
     let actor = app.actor.clone();
@@ -196,24 +209,37 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
             (d, n, "gstr2b")
         } else {
             let (d, n) = parse::read_gstr1(&v);
-            (d, n, "sales")
+            (d, n, "gstr1")
         };
+        let is_1a = lower.contains("gstr1a") || lower.contains("gstr-1a") || lower.contains("_1a");
+        if is_1a {
+            notes.push("GSTR-1A file: every record kept as an amendment (R11), not posted".into());
+        }
         kind = k.into();
         notes.extend(n);
         c.execute("INSERT INTO import_batch(ts,actor,kind,file_name,sha256,rows_read,rows_skipped,notes,status) VALUES(?1,?2,?3,?4,?5,?6,0,?7,'ok')", params![db::now(), actor, kind, name, sha, docs.len() as i64, notes.join("; ")]).map_err(es)?;
         let bid = c.last_insert_rowid();
         let mut need_party = 0;
         for mut d in docs {
-            if d.party.is_empty() {
+            if d.party.is_empty() && !d.gstin.is_empty() {
                 d.party = c.query_row("SELECT party FROM doc WHERE gstin=?1 AND party<>'' ORDER BY id DESC LIMIT 1", [&d.gstin], |r| r.get(0)).optional().map_err(es)?.unwrap_or_default();
-                if d.party.is_empty() {
+                if d.party.is_empty() && matches!(d.sec.as_str(), "b2b" | "cdnr" | "") {
                     need_party += 1;
                 }
             }
-            if doc_kind == "sales" && d.ledger.is_empty() {
+            let dk = if doc_kind != "gstr1" {
+                doc_kind
+            } else if is_1a || d.sec.ends_with('a') {
+                "g1amend"
+            } else if ["b2b", "b2cl", "exp", "cdnr", "cdnur"].contains(&d.sec.as_str()) {
+                "sales"
+            } else {
+                "g1sum"
+            };
+            if dk == "sales" && d.ledger.is_empty() {
                 d.ledger = led_sales.clone();
             }
-            insert_doc(c, bid, doc_kind, &d)?;
+            insert_doc(c, bid, dk, &d)?;
         }
         if need_party > 0 {
             notes.push(format!("{need_party} document(s) have no party name: fill it in P1 before posting"));
@@ -223,11 +249,15 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         return Ok(json!({"batch": bid, "kind": kind, "rows": c.query_row("SELECT rows_read FROM import_batch WHERE id=?1",[bid],|r|r.get::<_,i64>(0)).map_err(es)?, "skipped": skipped, "notes": notes}));
     }
 
-    let is_bank = kind == "bank" || (kind == "auto" && parse::read_bank(&name, body, false).is_ok());
+    let is_pdf = lower.ends_with(".pdf");
+    let is_bank = is_pdf || kind == "bank" || (kind == "auto" && parse::read_bank(&name, body, false).is_ok());
     if is_bank {
         let account = q.get("account").cloned().filter(|a| !a.trim().is_empty()).unwrap_or_else(|| "Bank Account".into());
         let swap = q.get("swap").map(|x| x == "1").unwrap_or(false);
-        let br = parse::read_bank(&name, body, swap)?;
+        let br = if is_pdf { pdfbank::read(&pdfbank::text(body, q.get("pwd").map(|x| x.as_str()).unwrap_or(""))?)? } else { parse::read_bank(&name, body, swap)? };
+        if is_pdf {
+            notes.push("PDF statement: withdrawal or deposit read from the running balance".into());
+        }
         if br.looks_swapped && q.get("as_read").map(|x| x != "1").unwrap_or(true) {
             let flipped = parse::read_bank(&name, body, true)?.balance_breaks.len();
             return Ok(json!({"swapped": true, "message": format!("The running balance does not carry at {} row(s) as the file is read. With the withdrawal and deposit columns swapped, it does not carry at {flipped} row(s). The column headings are probably the wrong way round.", br.balance_breaks.len())}));
@@ -257,10 +287,6 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
             if br.balance_breaks.contains(&r.src_row) {
                 flags.push("Balance does not carry from the previous row".into());
             }
-            let cn = classify::clean(&r.narr);
-            if r.credit >= 20000000 && (cn.contains("CASH") || cn.contains("BY CASH")) {
-                flags.push("Cash receipt of 2,00,000 or more: confirm the source with the client".into());
-            }
             let h = classify::resolve(&r.narr, r.debit > 0, &rules, &memory, lib);
             c.execute(
                 "INSERT INTO bank(batch_id,account,src_row,txn_date,narr,reference,debit,credit,balance,ledger,vtype,basis,rule_id,flag) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
@@ -272,6 +298,10 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
             notes.push(format!("{dups} row(s) look like repeats of an earlier import"));
         }
         notes.extend(anchor_balances(c, &account, bid, &br)?);
+        let flagged = bankx::refresh(c)?;
+        if flagged > 0 {
+            notes.push(format!("{flagged} row(s) in this workspace carry auditor flags (R14)"));
+        }
         c.execute("UPDATE import_batch SET notes=?1 WHERE id=?2", params![notes.join("; "), bid]).map_err(es)?;
         app.audit("import", &format!("batch {bid} bank {account} {name} sha256 {sha} rows {}", br.rows.len()))?;
         return Ok(json!({"batch": bid, "kind": "bank", "rows": br.rows.len(), "skipped": skipped, "notes": notes}));
@@ -381,8 +411,8 @@ fn bank_account_set(app: &App, body: &Value) -> Result<Value, String> {
 
 fn insert_doc(c: &Connection, bid: i64, kind: &str, d: &parse::Doc) -> Result<(), String> {
     c.execute(
-        "INSERT INTO doc(batch_id,kind,src_row,gstin,pan,party,doc_no,doc_norm,doc_date,doc_type,pos,rate,taxable,igst,cgst,sgst,cess,total,rcm,itc_avl,ledger) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
-        params![bid, kind, d.src_row as i64, d.gstin, parse::pan_of(&d.gstin), d.party, d.doc_no, parse::inv_norm(&d.doc_no), d.doc_date, d.doc_type, d.pos, d.rate, d.taxable, d.igst, d.cgst, d.sgst, d.cess, d.total, d.rcm as i64, d.itc_avl as i64, d.ledger],
+        "INSERT INTO doc(batch_id,kind,src_row,gstin,pan,party,doc_no,doc_norm,doc_date,doc_type,pos,rate,taxable,igst,cgst,sgst,cess,total,rcm,itc_avl,ledger,sec,hsn,qty,uqc,period,orig,note,lines) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29)",
+        params![bid, kind, d.src_row as i64, d.gstin, parse::pan_of(&d.gstin), d.party, d.doc_no, parse::inv_norm(&d.doc_no), d.doc_date, d.doc_type, d.pos, d.rate, d.taxable, d.igst, d.cgst, d.sgst, d.cess, d.total, d.rcm as i64, d.itc_avl as i64, d.ledger, d.sec, d.hsn, d.qty, d.uqc, d.period, d.orig, d.note, d.lines],
     )
     .map_err(es)?;
     Ok(())
@@ -450,7 +480,7 @@ fn reclassify(app: &App) -> Result<i64, String> {
     let c = app.c()?;
     let (rules, memory, lib) = load_rules(c)?;
     let rows: Vec<(i64, String, i64)> = {
-        let mut st = c.prepare("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown') AND basis<>'User'").map_err(es)?;
+        let mut st = c.prepare("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown','paired') AND basis<>'User'").map_err(es)?;
         let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(es)?.collect::<Result<Vec<_>, _>>().map_err(es)?;
         v
     };
@@ -545,6 +575,9 @@ fn build(app: &App, table: &str, id: i64) -> Result<Built, String> {
             ledger: s(&r, "ledger"),
         };
         let (v, mut ck) = tally::build_doc(&d, &cfg);
+        if let Some(l) = v3::locked(c, &d.doc_date) {
+            ck.errors.push(format!("Period locked up to {} (signed off): lift the lock in S5 to post", dmy(&l)));
+        }
         if i(&r, "rcm") == 1 {
             ck.errors.push("Reverse charge: the prototype lists RCM documents but does not post them; pass the RCM journal in Tally".into());
         }
@@ -556,7 +589,17 @@ fn build(app: &App, table: &str, id: i64) -> Result<Built, String> {
         let ord: i64 = c
             .query_row("SELECT COUNT(*) FROM bank WHERE batch_id=?1 AND account=?2 AND txn_date=?3 AND debit=?4 AND credit=?5 AND narr=?6 AND id<?7", params![i(&r, "batch_id"), bi.account, bi.date, bi.debit, bi.credit, bi.narr, id], |x| x.get(0))
             .map_err(es)?;
-        let (v, ck) = tally::build_bank(&bi, &cfg);
+        let (v, mut ck) = tally::build_bank(&bi, &cfg);
+        if let Some(l) = v3::locked(c, &bi.date) {
+            ck.errors.push(format!("Period locked up to {} (signed off): lift the lock in S5 to post", dmy(&l)));
+        }
+        if s(&r, "status") == "paired" {
+            ck.errors.push(format!("Paired transfer: posted once, from row #{}", i(&r, "pair_id")));
+        }
+        let basis = s(&r, "basis");
+        if basis.starts_with("AI") || basis.starts_with("Similar") {
+            ck.errors.push(format!("Suggestion ({basis}) not yet confirmed by a person: confirm it in B1 or B2"));
+        }
         let idem = db::sha256_hex(format!("{company}|bank|{}|{}|{}|{}|{}|{}|{ord}", bi.account, bi.date, bi.debit, bi.credit, bi.narr, bi.reference).as_bytes());
         Built { v, errors: ck.errors, warnings: ck.warnings, idem, party: bi.ledger.clone(), reference: bi.reference.clone() }
     };
@@ -609,6 +652,20 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
     let mut tallies: HashMap<&'static str, i64> = HashMap::new();
     let mut results = vec![];
     let ttype = if target == "zoho" { "zoho" } else { "tally" };
+    if target == "tally" {
+        v3::backup(app, "before_post")?;
+    }
+    let zoho_live = if target == "zoho" && ai::zoho_configured(c) {
+        match ai::zoho_connect(c) {
+            Ok(z) => Some(z),
+            Err(e) => {
+                db::audit(c, &app.actor, "zoho.signin", &format!("failed, falling back to file: {e}")).map_err(es)?;
+                None
+            }
+        }
+    } else {
+        None
+    };
     for id in list {
         let b = build(app, &table, id)?;
         let (vt, amount) = b.v.as_ref().map(|v| (v.vtype.clone(), v.amount())).unwrap_or_default();
@@ -674,6 +731,23 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
                     }
                 }
             }
+            "zoho" if zoho_live.is_some() => {
+                let z = zoho_live.as_ref().unwrap();
+                let zsha = db::sha256_hex(zoho_json(&v).to_string().as_bytes());
+                match z.post(&v) {
+                    Ok(jid) => {
+                        let msg = format!("Zoho Books journal {jid} created");
+                        rec("posted", 1, 0, 0, &msg, &zsha, "")?;
+                        *tallies.entry("posted").or_default() += 1;
+                        results.push(json!({"id": id, "status": "posted", "message": msg}));
+                    }
+                    Err(e) => {
+                        rec("rejected", 0, 0, 1, &e, &zsha, "")?;
+                        *tallies.entry("rejected").or_default() += 1;
+                        results.push(json!({"id": id, "status": "rejected", "message": e}));
+                    }
+                }
+            }
             "zoho" => {
                 zoho.push(zoho_json(&v));
                 batch_xml.push((id, xml_sha, v, b));
@@ -691,7 +765,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
         };
         std::fs::write(dir.join(&fname), content.as_bytes()).map_err(es)?;
         let file_sha = db::sha256_hex(content.as_bytes());
-        let why = if tally_down { format!("Tally not reachable at {host}:{port}; XML saved to the outbox for import") } else if target == "zoho" { "Zoho Books journal file written; live Zoho push is not in this prototype".into() } else { "XML file written for Tally import".into() };
+        let why = if tally_down { format!("Tally not reachable at {host}:{port}; XML saved to the outbox for import") } else if target == "zoho" { "Zoho Books journal file written (live push needs the Zoho connection in S3)".into() } else { "XML file written for Tally import".into() };
         for (id, xml_sha, v, b) in &batch_xml {
             c.execute(
                 "INSERT INTO posting(ts,actor,target,rec_table,rec_id,voucher_type,voucher_no,party,amount,idem_key,xml_sha256,status,created,altered,errors,response,file) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'exported',0,0,0,?12,?13)",
@@ -794,6 +868,7 @@ fn recon_decide(app: &App, body: &Value) -> Result<Value, String> {
                 rcm: i(&p, "rcm") == 1,
                 itc_avl: true,
                 ledger: db::meta_get(c, "led_purchase"),
+                ..Default::default()
             };
             insert_doc(c, bid, "purchase", &d)?;
             let nid = c.last_insert_rowid();
@@ -900,16 +975,21 @@ fn report(app: &App, id: &str) -> Result<Vec<Sheet>, String> {
         "R8" => {
             let per = qj(c, "SELECT b.id, b.kind, b.file_name, b.rows_read,
                 SUM(x.status IN ('posted','confirmed_posted')) posted, SUM(x.status='exported') exported, SUM(x.status='rejected') rejected, SUM(x.status='blocked') blocked, SUM(x.status='unknown') unknown, SUM(x.status IN ('imported','confirmed_not_posted')) pending, COUNT(x.id) n, SUM(x.amt) amt, SUM(CASE WHEN x.status IN ('posted','confirmed_posted','exported') THEN x.amt ELSE 0 END) done_amt
-                FROM import_batch b LEFT JOIN (SELECT id,batch_id,status,total amt FROM doc WHERE kind<>'gstr2b' UNION ALL SELECT id,batch_id,status,debit+credit amt FROM bank) x ON x.batch_id=b.id
+                FROM import_batch b LEFT JOIN (SELECT id,batch_id,status,total amt FROM doc WHERE kind IN ('sales','purchase') UNION ALL SELECT id,batch_id,status,debit+credit amt FROM bank) x ON x.batch_id=b.id
                 WHERE b.kind<>'gstr2b' GROUP BY b.id ORDER BY b.id", &[])?;
-            let open = qj(c, "SELECT 'doc' t, d.id, d.batch_id, d.kind, d.doc_date dt, d.party who, d.doc_no ref, d.total amt, d.status, COALESCE((SELECT response FROM posting p WHERE p.rec_table='doc' AND p.rec_id=d.id ORDER BY p.id DESC LIMIT 1),'Never attempted') why FROM doc d WHERE d.kind<>'gstr2b' AND d.status NOT IN ('posted','confirmed_posted','exported')
-                UNION ALL SELECT 'bank', k.id, k.batch_id, 'bank', k.txn_date, k.ledger, k.narr, k.debit+k.credit, k.status, COALESCE((SELECT response FROM posting p WHERE p.rec_table='bank' AND p.rec_id=k.id ORDER BY p.id DESC LIMIT 1),'Never attempted') FROM bank k WHERE k.status NOT IN ('posted','confirmed_posted','exported') ORDER BY 3,5", &[])?;
+            let open = qj(c, "SELECT 'doc' t, d.id, d.batch_id, d.kind, d.doc_date dt, d.party who, d.doc_no ref, d.total amt, d.status, COALESCE((SELECT response FROM posting p WHERE p.rec_table='doc' AND p.rec_id=d.id ORDER BY p.id DESC LIMIT 1),'Never attempted') why FROM doc d WHERE d.kind IN ('sales','purchase') AND d.status NOT IN ('posted','confirmed_posted','exported','paired')
+                UNION ALL SELECT 'bank', k.id, k.batch_id, 'bank', k.txn_date, k.ledger, k.narr, k.debit+k.credit, k.status, COALESCE((SELECT response FROM posting p WHERE p.rec_table='bank' AND p.rec_id=k.id ORDER BY p.id DESC LIMIT 1),'Never attempted') FROM bank k WHERE k.status NOT IN ('posted','confirmed_posted','exported','paired') ORDER BY 3,5", &[])?;
             vec![
                 sh("Completeness", "R8 Completeness statement: imported vs posted, by batch", &[("Batch", 7.0), ("Kind", 9.0), ("File", 34.0), ("Records", 9.0), ("Posted to Tally", 10.0), ("Exported to file", 10.0), ("Rejected by Tally", 10.0), ("Blocked by checks", 10.0), ("Unknown", 9.0), ("Not attempted", 10.0), ("Value imported", 16.0), ("Value posted or exported", 18.0)], per.iter().map(|r| vec![Cell::N(i(r, "id")), tx(r, "kind"), tx(r, "file_name"), Cell::N(i(r, "n")), Cell::N(i(r, "posted")), Cell::N(i(r, "exported")), Cell::N(i(r, "rejected")), Cell::N(i(r, "blocked")), Cell::N(i(r, "unknown")), Cell::N(i(r, "pending")), mx(r, "amt"), mx(r, "done_amt")]).collect(), vec![10, 11]),
                 sh("Not posted", "R8 Records imported but not in Tally (or not exported)", &[("Record", 10.0), ("Batch", 7.0), ("Kind", 9.0), ("Date", 11.0), ("Party / ledger", 28.0), ("Ref / narration", 40.0), ("Amount", 15.0), ("Status", 11.0), ("Last answer / reason", 70.0)], open.iter().map(|r| vec![Cell::T(format!("{} #{}", s(r, "t"), i(r, "id"))), Cell::N(i(r, "batch_id")), tx(r, "kind"), tx(r, "dt"), tx(r, "who"), tx(r, "ref"), mx(r, "amt"), tx(r, "status"), tx(r, "why")]).collect(), vec![6]),
             ]
         }
         "R10" => rp_statement(c)?,
+        "R11" => gst::r11(c)?,
+        "R12" => gst::r12(c)?,
+        "R13" => gst::r13(c)?,
+        "R14" => bankx::r14(c)?,
+        "R15" => v3::r15(c)?,
         "R9" => {
             let rows = qj(c, "SELECT id,ts,actor,action,detail,hash FROM audit ORDER BY id", &[])?;
             vec![sh("Audit trail", "R9 Audit trail (hash-chained)", &[("#", 7.0), ("When", 18.0), ("By", 12.0), ("Action", 18.0), ("Detail", 90.0), ("Hash", 66.0)], rows.iter().map(|r| vec![Cell::N(i(r, "id")), tx(r, "ts"), tx(r, "actor"), tx(r, "action"), tx(r, "detail"), tx(r, "hash")]).collect(), vec![])]
@@ -1173,26 +1253,29 @@ fn state(app: &App) -> Result<Value, String> {
         out["meta"] = Value::Object(meta);
         out["counts"] = json!({
             "C2": n("SELECT COUNT(*) FROM import_batch"),
-            "P1": n("SELECT COUNT(*) FROM doc WHERE kind='sales' AND status NOT IN ('posted','exported','confirmed_posted')"),
-            "P2": n("SELECT COUNT(*) FROM doc WHERE kind='purchase' AND status NOT IN ('posted','exported','confirmed_posted')"),
+            "P1": n("SELECT COUNT(*) FROM doc WHERE kind='sales' AND status NOT IN ('posted','exported','confirmed_posted','paired')"),
+            "P2": n("SELECT COUNT(*) FROM doc WHERE kind='purchase' AND status NOT IN ('posted','exported','confirmed_posted','paired')"),
             "P3": n("SELECT COUNT(*) FROM recon WHERE bucket<>'MATCHED' AND state='open'"),
             "P4": n("SELECT COUNT(*) FROM doc WHERE kind='sales'"),
-            "B1": n("SELECT COUNT(*) FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted')"),
-            "B2": n("SELECT COUNT(*) FROM bank WHERE ledger='Suspense' AND status NOT IN ('posted','exported','confirmed_posted')"),
+            "B1": n("SELECT COUNT(*) FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','paired')"),
+            "B2": n("SELECT COUNT(*) FROM bank WHERE ledger='Suspense' AND status NOT IN ('posted','exported','confirmed_posted','paired')"),
             "B3": n("SELECT COUNT(*) FROM bank WHERE flag<>''"),
             "Q1": n("SELECT COUNT(*) FROM query WHERE status='open'"),
             "L1": n("SELECT COUNT(*) FROM rule WHERE active=1"),
             "L2": n("SELECT COUNT(*) FROM proposal WHERE status='open'"),
             "R7": n("SELECT COUNT(*) FROM posting"),
-            "R8": n("SELECT (SELECT COUNT(*) FROM doc WHERE kind<>'gstr2b' AND status NOT IN ('posted','exported','confirmed_posted'))+(SELECT COUNT(*) FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted'))"),
+            "R8": n("SELECT (SELECT COUNT(*) FROM doc WHERE kind IN ('sales','purchase') AND status NOT IN ('posted','exported','confirmed_posted','paired'))+(SELECT COUNT(*) FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','paired'))"),
             "unknown": n("SELECT COUNT(*) FROM posting WHERE status='unknown'"),
+            "R13": n("SELECT COUNT(*) FROM recon WHERE bucket IN ('ONLY_BOOKS','VALUE_DIFF') AND state<>'rejected'"),
+            "R14": n("SELECT COUNT(*) FROM bank WHERE COALESCE(aflag,'')<>''"),
+            "B2s": n("SELECT COUNT(*) FROM bank WHERE (basis LIKE 'AI%' OR basis LIKE 'Similar%') AND status NOT IN ('posted','exported','confirmed_posted','paired')"),
         });
         out["chain"] = json!({"ok": ok, "entries": entries});
     }
     Ok(out)
 }
 
-const SETTABLE: &[&str] = &["client_name", "client_gstin", "fy", "tally_host", "tally_port", "tally_company", "tally_encoding", "led_sales", "led_purchase", "led_out_igst", "led_out_cgst", "led_out_sgst", "led_in_igst", "led_in_cgst", "led_in_sgst", "led_cess", "led_roundoff", "tol_value", "tol_days", "ai_mode", "ai_provider", "ai_model", "ai_endpoint", "accent", "theme", "library_rules"];
+const SETTABLE: &[&str] = &["client_name", "client_gstin", "fy", "tally_host", "tally_port", "tally_company", "tally_encoding", "led_sales", "led_purchase", "led_out_igst", "led_out_cgst", "led_out_sgst", "led_in_igst", "led_in_cgst", "led_in_sgst", "led_cess", "led_roundoff", "tol_value", "tol_days", "ai_mode", "ai_provider", "ai_model", "ai_endpoint", "accent", "theme", "library_rules", "zoho_org", "zoho_region", "zoho_client_id", "zoho_api_base", "zoho_accounts_base"];
 
 fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, body: &[u8]) -> Result<Out, String> {
     let bj = || -> Result<Value, String> {
@@ -1258,6 +1341,12 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
                 if k == "tally_encoding" && val != "utf8" && val != "utf16" {
                     return Err("Encoding must be utf8 or utf16".into());
                 }
+                if (k == "zoho_api_base" || k == "zoho_accounts_base" || k == "ai_endpoint") && !val.is_empty() {
+                    ai::url_ok(&val)?;
+                }
+                if k == "zoho_region" && !["in", "com", "eu", "com.au", "jp", "ca", "sa"].contains(&val.as_str()) {
+                    return Err("Zoho region must be in, com, eu, com.au, jp, ca or sa".into());
+                }
                 if k == "tally_port" && val.parse::<u16>().is_err() {
                     return Err("Port must be a number".into());
                 }
@@ -1290,7 +1379,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             let val = s(&b, "value").trim().to_string();
             let mut n = 0;
             for id in ids(&b) {
-                n += app.c()?.execute(&format!("UPDATE doc SET {field}=?1 WHERE id=?2 AND status NOT IN ('posted','exported','confirmed_posted','unknown')"), params![val, id]).map_err(es)?;
+                n += app.c()?.execute(&format!("UPDATE doc SET {field}=?1 WHERE id=?2 AND status NOT IN ('posted','exported','confirmed_posted','unknown','paired')"), params![val, id]).map_err(es)?;
             }
             app.audit("doc.edit", &format!("{field}={val} on {n} record(s) {:?}", ids(&b)))?;
             ok(json!({"updated": n}))
@@ -1347,7 +1436,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
         }
         ("GET", "/api/suspense") => {
             let c = app.c()?;
-            let rows = qj(c, "SELECT id,account,txn_date,narr,debit,credit FROM bank WHERE ledger='Suspense' AND status NOT IN ('posted','exported','confirmed_posted','unknown') ORDER BY txn_date", &[])?;
+            let rows = qj(c, "SELECT id,account,txn_date,narr,debit,credit FROM bank WHERE ledger='Suspense' AND status NOT IN ('posted','exported','confirmed_posted','unknown','paired') ORDER BY txn_date", &[])?;
             let mut groups: Vec<(String, String, Vec<Value>)> = vec![];
             for r in rows {
                 let k = classify::memory_key(&s(&r, "narr"));
@@ -1542,6 +1631,13 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
                     app.audit("report.export", &format!("{fname} sha256 {}", db::sha256_hex(&bytes)))?;
                     Ok(Out::File("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fname, bytes))
                 }
+                "pdf" => {
+                    let meta = report_meta(app)?;
+                    let bytes = pdf::render(&id, &meta, &sheets);
+                    let fname = format!("{}_{}_{}.pdf", id, slug(&app.meta("client_name")), chrono::Local::now().format("%Y%m%d_%H%M"));
+                    app.audit("report.export", &format!("{fname} sha256 {}", db::sha256_hex(&bytes)))?;
+                    Ok(Out::File("application/pdf", fname, bytes))
+                }
                 _ => ok(json!({"meta": report_meta(app)?.into_iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(), "sheets": report_json(&sheets)})),
             }
         }
@@ -1573,7 +1669,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             });
             ok(json!({}))
         }
-        _ => Err(format!("No route {method} {path}")),
+        _ => v3::route(app, method, path, q, body),
     }
 }
 

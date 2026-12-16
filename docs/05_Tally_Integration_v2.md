@@ -81,3 +81,10 @@ Rules for all items: no new dependency without a licence check in THIRD_PARTY_NO
 - GitHub: [jumpfast-tech/tallyprime-api](https://github.com/jumpfast-tech/tallyprime-api), [aadil-sengupta/Tally.Py](https://github.com/aadil-sengupta/Tally.Py), [scidecs/odoo-tally](https://github.com/scidecs/odoo-tally), [prajwalr1008/Tally-Automation](https://github.com/prajwalr1008/Tally-Automation), [padantubalak/tally-xml-bridge](https://github.com/padantubalak/tally-xml-bridge), [hareshhemani/TallyDataX](https://github.com/hareshhemani/TallyDataX); PyPI [tally-integration](https://libraries.io/pypi/tally-integration)
 
 Licences marked "not confirmed" came from search results only. Read each repository's LICENSE file before using any idea that goes beyond general principles.
+
+## 7. Status at 0.3.0
+
+- **V2-1 read-back: built.** S2 **Verify postings** and R7 **Verify with Tally** read vouchers with an inline TDL collection over the posting date range. A posted voucher not found returns to *unknown*; an unknown one found becomes *confirmed posted*.
+- **V2-2 party masters: built.** GSTIN, state, registration type and bill-wise, written with both the current and the older GST tags. If Tally is offline, the XML goes to the outbox.
+- **Bank book pull and BRS: built** (R15).
+- **Golden XML: built** for purchase, sales and bank payment. Proof in a real company: see [08](08_Tally_Proof_Kit.md).

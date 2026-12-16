@@ -74,3 +74,16 @@ Every R7 and R8 export is itself logged, with its SHA-256, in the hash-chained a
 
 - The Windows `.exe` was cross-compiled and imports only standard Windows DLLs. It could not be run in this build container, because Wine fails there for every program. First launch on a Windows PC is the outstanding check.
 - Posting was tested against a stand-in for TallyPrime's HTTP server, not TallyPrime itself. Phase 0 must post the demo vouchers into a scratch company in TallyPrime and compare the Day Book with R7.
+
+## 5. Added in 0.3.0
+
+| Screen | Purpose |
+|---|---|
+| S5 Sign-off & backups | Maker-checker sign-off (reviewer differs from preparer), period lock, snapshot backups, `.vfwp` and `.vfrules` downloads |
+| R11 GSTR-1 tables & JSON | Sections, documents, B2CS by POS and rate, HSN (B2B and B2C), documents issued, amendments; upload JSON per month |
+| R12 3B set-off & tie | Liability and ITC, Rule 88A set-off, tie of books with GSTR-1 imported and GSTR-3B as filed |
+| R13 ITC schedule & letters | 17(5) keyword screen, 180-day test, carry-forward, vendor letters |
+| R14 Bank auditor flags | 40A(3), 269ST, 269SS, round sums, Sunday cash or cheque, TDS thresholds; contra pairs; modes |
+| R15 Bank reconciliation | Statement against the bank book read from Tally; unmatched items |
+
+Every report now has **Export PDF** next to **Export XLSX**. R7 has **Verify with Tally**. C2 reads PDF statements and has an inbox folder. B1 shows mode, UTR, UPI ID and flags, and offers similar-row and AI suggestions that a person confirms.
