@@ -10,6 +10,7 @@ mod classify;
 mod cred;
 mod db;
 mod gst;
+mod itref;
 mod ocr;
 mod parse;
 mod pdf;

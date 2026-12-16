@@ -93,7 +93,7 @@ Two facts limit what 0.4.0 proves:
 | Classification: rule, memory, library, Suspense; B2 groups | Built |  |
 | PDF statements, password-protected PDFs, OCR | Built | New in 0.4.0: ocrs engine on the PC for scanned PDFs, PNG and JPEG |
 | Bank presets; UTR and VPA as separate fields | Built | New in 0.4.0: B4 bank formats, also Amount + Dr/Cr and month-first dates |
-| Auditor flags | Built | 40A(3), 269ST, 269SS, round sums, Sunday, TDS thresholds; R14 |
+| Auditor flags | Built | Cash limits and TDS type cited to the IT Act 2025 (1961 in brackets); round sums; Sunday; R14 |
 | Contra pairing across banks; BRS against the Tally bank book | Built | R14 and R15 |
 | Client query pack .vfq | Built | Export and reply import |
 

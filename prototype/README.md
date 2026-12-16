@@ -86,7 +86,7 @@ Every XLSX export uses Arial, with 14 pt headings and 12 pt body text. Each shee
 - Zoho Books API (OAuth refresh token, chart of accounts, journals), with a journal file when the API is not set up or fails.
 - GSTR-2B reconciliation P1–P5; R13 ITC schedule (17(5) keyword screen, 180-day test), carry-forward, vendor letters.
 - R11 GSTR-1 tables and upload JSON; R12 3B set-off under Rule 88A and the three-way tie.
-- Bank: mode, UTR and UPI ID; auditor flags (40A(3), 269ST, 269SS, round sums, Sunday, TDS thresholds); contra pairing; bank book from Tally and R15 BRS.
+- Bank: mode, UTR and UPI ID; auditor flags (cash limits and TDS type under the Income-tax Act, 2025, with the 1961 section in brackets; round sums; Sunday); contra pairing; bank book from Tally and R15 BRS.
 - Learner: proposals, similar-row suggestions, rule ageing, and masked AI suggestions that a person must confirm. Each AI call is logged.
 - S5 sign-off by a second person, period lock, backups, `.vfwp` working papers.
 - SQLCipher encryption of workspaces and backups, recovery key, bringing a workspace from another PC.

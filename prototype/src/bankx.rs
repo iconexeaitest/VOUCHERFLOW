@@ -63,20 +63,20 @@ fn weekday(iso: &str) -> Option<chrono::Weekday> {
 }
 
 /// Auditor flags for one statement row. Each flag asks a person to look; none decides.
-/// TDS thresholds follow the Finance Act 2025 (from 01-04-2025): 194C 30,000 single; 194J 50,000; 194-I rent 50,000 a month; 194H 20,000.
+/// Sections and thresholds come from `crate::itref` (Income-tax Act, 2025, with the 1961 section in brackets).
 pub fn flags(date: &str, narr: &str, debit: Paise, credit: Paise, mode: &str) -> Vec<String> {
     let c = clean(narr);
     let has = |ks: &[&str]| ks.iter().any(|k| c.split(' ').any(|w| w == *k) || (k.len() > 5 && c.contains(k)));
     let mut f = vec![];
     let amt = debit.max(credit);
     if mode == "CASH" && debit > 1_000_000 {
-        f.push("Cash withdrawal above 10,000: check that no single expense above 10,000 was paid in cash (s.40A(3))".to_string());
+        f.push(format!("Cash withdrawal above 10,000: check that no single expense above 10,000 was paid in cash. {}", crate::itref::cite("cash_exp")));
     }
     if mode == "CASH" && credit >= 20_000_000 {
-        f.push("Cash receipt of 2,00,000 or more: check s.269ST".into());
+        f.push(format!("Cash receipt of 2,00,000 or more. {}", crate::itref::cite("cash_rcpt")));
     }
     if mode == "CASH" && credit >= 2_000_000 && has(&["LOAN", "DEPOSIT", "ADVANCE"]) {
-        f.push("Cash loan or deposit of 20,000 or more: check s.269SS".into());
+        f.push(format!("Cash loan or deposit of 20,000 or more. {}", crate::itref::cite("cash_loan")));
     }
     if amt >= 5_000_000 && amt % 1_000_000 == 0 {
         f.push("Round sum of 50,000 or more: ask for the purpose and the document".into());
@@ -85,15 +85,18 @@ pub fn flags(date: &str, narr: &str, debit: Paise, credit: Paise, mode: &str) ->
         f.push("Cash or cheque entry dated on a Sunday: check the date".into());
     }
     if debit > 0 {
+        // first match wins: the narrower 2% wordings come before the 10% ones
         let tds = [
-            (&["RENT", "LEASE"][..], 5_000_000, "194-I rent"),
-            (&["PROFESSIONAL", "CONSULTANCY", "CONSULTING", "LEGAL", "AUDIT", "RETAINER"][..], 5_000_000, "194J fees"),
-            (&["CONTRACT", "CONTRACTOR", "LABOUR", "TRANSPORT", "FREIGHT", "JOBWORK", "JOB"][..], 3_000_000, "194C contract"),
-            (&["COMMISSION", "BROKERAGE"][..], 2_000_000, "194H commission"),
+            (&["MACHINERY", "PLANT", "EQUIPMENT", "CRANE", "GENSET"][..], 5_000_000, "tds_rent2", true),
+            (&["RENT", "LEASE"][..], 5_000_000, "tds_rent10", false),
+            (&["TECHNICAL", "SOFTWARE", "AMC", "MAINTENANCE", "CALLCENTRE"][..], 5_000_000, "tds_prof2", false),
+            (&["PROFESSIONAL", "CONSULTANCY", "CONSULTING", "LEGAL", "AUDIT", "RETAINER", "DIRECTOR", "ROYALTY"][..], 5_000_000, "tds_prof10", false),
+            (&["CONTRACT", "CONTRACTOR", "LABOUR", "TRANSPORT", "FREIGHT", "JOBWORK", "JOB"][..], 3_000_000, "tds_contract", false),
+            (&["COMMISSION", "BROKERAGE"][..], 2_000_000, "tds_comm", false),
         ];
-        for (ks, lim, sec) in tds {
-            if debit >= lim && has(ks) {
-                f.push(format!("Payment may attract TDS u/s {sec}: check deduction and the 26Q"));
+        for (ks, lim, key, needs_rent) in tds {
+            if debit >= lim && has(ks) && (!needs_rent || has(&["RENT", "HIRE", "LEASE"])) {
+                f.push(format!("Payment may attract TDS. {}: check the deduction and the quarterly TDS return", crate::itref::cite(key)));
                 break;
             }
         }
@@ -218,9 +221,10 @@ pub fn r14(c: &Connection) -> Result<Vec<Sheet>, String> {
     let pairs = qj(c, "SELECT a.id, a.txn_date, a.account fa, b.account ta, a.debit, b.txn_date d2, b.id bid FROM bank a JOIN bank b ON b.id=a.pair_id WHERE a.debit>0 AND a.basis='Pair' ORDER BY a.txn_date", &[])?;
     let modes = qj(c, "SELECT account, COALESCE(NULLIF(mode,''),'(other)') mode, COUNT(*) n, SUM(debit) dr, SUM(credit) cr, SUM(COALESCE(utr,'')<>'') utr, SUM(COALESCE(vpa,'')<>'') vpa FROM bank GROUP BY 1,2 ORDER BY 1, n DESC", &[])?;
     Ok(vec![
-        crate::gst::sheet("Auditor flags", "R14 Bank auditor flags: 40A(3), 269ST, 269SS, round sums, Sunday cash or cheque, possible TDS", &[("Row", 7.0), ("Bank", 20.0), ("Date", 11.0), ("Narration", 44.0), ("Mode", 8.0), ("UTR", 22.0), ("UPI ID", 22.0), ("Withdrawal", 15.0), ("Deposit", 15.0), ("Ledger", 22.0), ("Flags", 80.0)], flagged.iter().map(|r| vec![Cell::N(i(r, "id")), t(s(r, "account")), t(s(r, "txn_date")), t(s(r, "narr")), t(s(r, "mode")), t(s(r, "utr")), t(s(r, "vpa")), Cell::M(i(r, "debit")), Cell::M(i(r, "credit")), t(s(r, "ledger")), t(s(r, "aflag"))]).collect(), vec![7, 8]),
+        crate::gst::sheet("Auditor flags", "R14 Bank auditor flags: cash limits and TDS under the Income-tax Act, 2025 (1961 section in brackets), round sums, Sunday cash or cheque", &[("Row", 7.0), ("Bank", 20.0), ("Date", 11.0), ("Narration", 44.0), ("Mode", 8.0), ("UTR", 22.0), ("UPI ID", 22.0), ("Withdrawal", 15.0), ("Deposit", 15.0), ("Ledger", 22.0), ("Flags", 80.0)], flagged.iter().map(|r| vec![Cell::N(i(r, "id")), t(s(r, "account")), t(s(r, "txn_date")), t(s(r, "narr")), t(s(r, "mode")), t(s(r, "utr")), t(s(r, "vpa")), Cell::M(i(r, "debit")), Cell::M(i(r, "credit")), t(s(r, "ledger")), t(s(r, "aflag"))]).collect(), vec![7, 8]),
         crate::gst::sheet("Contra pairs", "R14 Transfers between the client's banks, paired (posted once, from the withdrawal side)", &[("Row out", 8.0), ("Date out", 11.0), ("From bank", 22.0), ("To bank", 22.0), ("Amount", 15.0), ("Row in", 8.0), ("Date in", 11.0)], pairs.iter().map(|r| vec![Cell::N(i(r, "id")), t(s(r, "txn_date")), t(s(r, "fa")), t(s(r, "ta")), Cell::M(i(r, "debit")), Cell::N(i(r, "bid")), t(s(r, "d2"))]).collect(), vec![4]),
         crate::gst::sheet("Modes", "R14 Rows by payment mode, with UTR and UPI ID found", &[("Bank", 22.0), ("Mode", 10.0), ("Rows", 8.0), ("Withdrawals", 16.0), ("Deposits", 16.0), ("With UTR", 9.0), ("With UPI ID", 10.0)], modes.iter().map(|r| vec![t(s(r, "account")), t(s(r, "mode")), Cell::N(i(r, "n")), Cell::M(i(r, "dr")), Cell::M(i(r, "cr")), Cell::N(i(r, "utr")), Cell::N(i(r, "vpa"))]).collect(), vec![3, 4]),
+        crate::gst::sheet("Section map", "R14 Income-tax references used in the flags: Act 2025 with the 1961 section, for the transition", &[("Flag label", 22.0), ("Income-tax Act, 2025", 26.0), ("Income-tax Act, 1961", 18.0), ("Rate or effect", 40.0), ("Threshold", 36.0)], crate::itref::REFS.iter().map(|r| vec![Cell::T(r.label.into()), Cell::T(r.act2025.into()), Cell::T(r.act1961.into()), Cell::T(r.rate.into()), Cell::T(r.threshold.into())]).collect(), vec![]),
     ])
 }
 
@@ -239,8 +243,11 @@ mod tests {
     }
     #[test]
     fn auditor_flags() {
-        assert!(flags("2026-04-12", "ATM CASH WDL", 1_500_000, 0, "CASH").iter().any(|f| f.contains("40A(3)")));
-        assert!(flags("2026-04-12", "NEFT RENT APR", 8_500_000, 0, "NEFT").iter().any(|f| f.contains("194-I")));
+        assert!(flags("2026-04-12", "ATM CASH WDL", 1_500_000, 0, "CASH").iter().any(|f| f.contains("s.36(4) (old 40A(3))")));
+        assert!(flags("2026-04-12", "NEFT RENT APR", 8_500_000, 0, "NEFT").iter().any(|f| f.contains("TDS rent 10%") && f.contains("old 194-I(b)")));
+        assert!(flags("2026-04-12", "NEFT CRANE HIRE CHARGES", 6_000_000, 0, "NEFT").iter().any(|f| f.contains("TDS rent 2%")));
+        assert!(flags("2026-04-12", "NEFT SOFTWARE AMC TECHNICAL", 6_000_000, 0, "NEFT").iter().any(|f| f.contains("TDS prof fee 2%")));
+        assert!(flags("2026-04-12", "NEFT LEGAL RETAINER", 6_000_000, 0, "NEFT").iter().any(|f| f.contains("TDS prof fee 10%")));
         assert!(flags("2026-04-13", "NEFT TO X", 10_000_000, 0, "NEFT").iter().any(|f| f.contains("Round sum")));
         assert!(flags("2026-04-12", "NEFT TO X", 1_234_567, 0, "NEFT").is_empty());
         assert!(flags("2026-04-12", "CHQ 1234 TO X", 1_234_567, 0, "CHEQUE").iter().any(|f| f.contains("Sunday")));
