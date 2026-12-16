@@ -1,6 +1,8 @@
 # VoucherFlow: Evaluation of Prototype v8 and Build Plan for v1.0
 
 Status: Draft for decision · 16 December 2026
+> Update 16-12-2026: §4.1 (stack), §7 (signing) and §10 (open decisions) are superseded by `02_Stack_Decision_and_AI_Governance.md`: Rust + Tauri 2, TallyPrime only, single user, firm self-signed certificate. Total revised to about 19 weeks.
+
 Scope: the standalone prototype (`VoucherFlow8_standalone.html`, 1,633 lines, 155 KB), plus the four modules to be carried over from TaxFlowPro and GSTR 9 ARW.
 
 ---
