@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VoucherFlow guide</title>
-<meta name="claude:search" content="A visual guide to VoucherFlow, a desktop posting and reconciliation desk that sits beside TallyPrime and Zoho Books. It shows the workflow, the bank classification and learning loop, the GSTR-2B matching passes, posting statuses and the Receipts and Payments statement as diagrams, then every help topic with a drawn example screen, and a build-status board for version 0.3.0. Also known as a user manual or product handbook.">
+<meta name="claude:search" content="A visual guide to VoucherFlow, a desktop posting and reconciliation desk that sits beside TallyPrime and Zoho Books. It shows the workflow, the bank classification and learning loop, the GSTR-2B matching passes, posting statuses and the Receipts and Payments statement as diagrams, then every help topic with a drawn example screen, and a build-status board for version 0.4.0. Also known as a user manual or product handbook.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Ubuntu:wght@400;500;700&family=Ubuntu+Mono:wght@400;700&display=swap">
 <style>
@@ -161,7 +161,7 @@ footer{font-size:14px;color:var(--ink2)}
 <header class="band hero">
  <div class="wrap hgrid">
   <div>
-   <span class="stamp">v0.3.0</span>
+   <span class="stamp">v0.4.0</span>
    <h1>VoucherFlow guide</h1>
    <p class="lead" style="margin-top:14px">VoucherFlow is a posting and reconciliation desk that sits beside TallyPrime and Zoho Books. It imports client files, checks every entry, posts only what passes, and keeps a hash-chained record of each step.</p>
    <div class="verdict">
@@ -357,7 +357,7 @@ footer{font-size:14px;color:var(--ink2)}
 {
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $=s=>document.querySelector(s);
-const NAME={C1:"Clients",C2:"Import inbox",C3:"Ledger map",P1:"Sales",P2:"Purchases",P3:"GSTR-2B reconciliation",P4:"GSTR-1 & 3B working",B1:"Bank statement",B2:"Suspense groups",B3:"Statement checks",Q1:"Query register",L1:"Rules",L2:"Proposals",L3:"Rule library",L4:"Learner health",S1:"GST portal",S2:"Tally connection",S3:"Zoho connection",S4:"AI corner",S5:"Sign-off & backups",R1:"GSTR-1 working",R2:"GSTR-3B working",R3:"2B reconciliation",R4:"Bank by ledger",R5:"Query register",R6:"Import register",R7:"Posting register",R8:"Completeness",R9:"Audit trail",R10:"Receipts & Payments",R11:"GSTR-1 tables & JSON",R12:"3B set-off & tie",R13:"ITC schedule & letters",R14:"Bank auditor flags",R15:"Bank reconciliation",H1:"How to use VoucherFlow"};
+const NAME={C1:"Clients",C2:"Import inbox",C3:"Ledger map",P1:"Sales",P2:"Purchases",P3:"GSTR-2B reconciliation",P4:"GSTR-1 & 3B working",B1:"Bank statement",B2:"Suspense groups",B3:"Statement checks",B4:"Bank formats",Q1:"Query register",L1:"Rules",L2:"Proposals",L3:"Rule library",L4:"Learner health",S1:"GST portal",S2:"Tally connection",S3:"Zoho connection",S4:"AI corner",S5:"Sign-off & backups",R1:"GSTR-1 working",R2:"GSTR-3B working",R3:"2B reconciliation",R4:"Bank by ledger",R5:"Query register",R6:"Import register",R7:"Posting register",R8:"Completeness",R9:"Audit trail",R10:"Receipts & Payments",R11:"GSTR-1 tables & JSON",R12:"3B set-off & tie",R13:"ITC schedule & letters",R14:"Bank auditor flags",R15:"Bank reconciliation",H1:"How to use VoucherFlow"};
 /*MKJS*/
 /*HELPJS*/
 const ST=/*STATUS*/;

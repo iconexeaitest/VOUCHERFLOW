@@ -27,6 +27,8 @@ pub struct Leg {
     /// positive = debit, negative = credit (paise)
     pub dr: Paise,
     pub bill: Option<String>,
+    /// cost centre (division) under the Primary Cost Category
+    pub cc: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +72,9 @@ impl Voucher {
             s += &format!("<ALLLEDGERENTRIES.LIST><LEDGERNAME>{}</LEDGERNAME><ISDEEMEDPOSITIVE>{deemed}</ISDEEMEDPOSITIVE><AMOUNT>{amount}</AMOUNT>", xe(&l.ledger));
             if let Some(b) = &l.bill {
                 s += &format!("<BILLALLOCATIONS.LIST><NAME>{}</NAME><BILLTYPE>New Ref</BILLTYPE><AMOUNT>{amount}</AMOUNT></BILLALLOCATIONS.LIST>", xe(b));
+            }
+            if let Some(cc) = l.cc.as_ref().filter(|x| !x.is_empty()) {
+                s += &format!("<CATEGORYALLOCATIONS.LIST><CATEGORY>Primary Cost Category</CATEGORY><ISDEEMEDPOSITIVE>{deemed}</ISDEEMEDPOSITIVE><COSTCENTREALLOCATIONS.LIST><NAME>{}</NAME><AMOUNT>{amount}</AMOUNT></COSTCENTREALLOCATIONS.LIST></CATEGORYALLOCATIONS.LIST>", xe(cc));
             }
             s += "</ALLLEDGERENTRIES.LIST>";
         }
@@ -223,14 +228,14 @@ pub fn build_doc(d: &DocIn, cfg: &Cfg) -> (Option<Voucher>, Check) {
         };
         (vt, -s, s, s, ("led_in_igst", "led_in_cgst", "led_in_sgst"))
     };
-    let mut legs = vec![Leg { ledger: d.party.clone(), dr: party_dr * total, bill: Some(d.doc_no.clone()) }, Leg { ledger: d.ledger.clone(), dr: line_dr * d.taxable, bill: None }];
+    let mut legs = vec![Leg { ledger: d.party.clone(), dr: party_dr * total, bill: Some(d.doc_no.clone()), cc: None }, Leg { ledger: d.ledger.clone(), dr: line_dr * d.taxable, bill: None, cc: None }];
     for (amt, key) in [(d.igst, tl.0), (d.cgst, tl.1), (d.sgst, tl.2), (d.cess, "led_cess")] {
         if amt != 0 {
-            legs.push(Leg { ledger: cfg.l(key), dr: tax_dr * amt, bill: None });
+            legs.push(Leg { ledger: cfg.l(key), dr: tax_dr * amt, bill: None, cc: None });
         }
     }
     if diff != 0 {
-        legs.push(Leg { ledger: cfg.l("led_roundoff"), dr: line_dr * diff, bill: None });
+        legs.push(Leg { ledger: cfg.l("led_roundoff"), dr: line_dr * diff, bill: None, cc: None });
     }
     let v = Voucher {
         vtype: vtype.into(),
@@ -257,12 +262,23 @@ pub struct BankIn {
     pub credit: Paise,
     pub ledger: String,
     pub vtype: String,
+    /// split lines (ledger, amount, cost centre); empty when the row has one ledger
+    pub splits: Vec<(String, Paise, String)>,
 }
 
 pub fn build_bank(b: &BankIn, cfg: &Cfg) -> (Option<Voucher>, Check) {
     let mut ck = Check { errors: vec![], warnings: vec![] };
-    if b.ledger.is_empty() || b.ledger.eq_ignore_ascii_case("suspense") {
+    if b.splits.is_empty() && (b.ledger.is_empty() || b.ledger.eq_ignore_ascii_case("suspense") || b.ledger == "(Split)") {
         ck.errors.push("Ledger is Suspense or blank".into());
+    }
+    if !b.splits.is_empty() {
+        let sum: Paise = b.splits.iter().map(|x| x.1).sum();
+        if sum != b.debit.max(b.credit) {
+            ck.errors.push(format!("Split lines add up to {} but the row is {}", money(sum), money(b.debit.max(b.credit))));
+        }
+        if b.splits.iter().any(|x| x.0.is_empty() || x.0.eq_ignore_ascii_case("suspense")) {
+            ck.errors.push("A split line has no ledger".into());
+        }
     }
     if b.account.is_empty() {
         ck.errors.push("Bank ledger name is blank".into());
@@ -286,10 +302,20 @@ pub fn build_bank(b: &BankIn, cfg: &Cfg) -> (Option<Voucher>, Check) {
         return (None, ck);
     }
     let amt = b.debit.max(b.credit);
-    let legs = if b.debit > 0 {
-        vec![Leg { ledger: b.ledger.clone(), dr: amt, bill: None }, Leg { ledger: b.account.clone(), dr: -amt, bill: None }]
+    let sign = if b.debit > 0 { 1 } else { -1 };
+    let mut others: Vec<Leg> = if b.splits.is_empty() {
+        vec![Leg { ledger: b.ledger.clone(), dr: sign * amt, bill: None, cc: None }]
     } else {
-        vec![Leg { ledger: b.account.clone(), dr: amt, bill: None }, Leg { ledger: b.ledger.clone(), dr: -amt, bill: None }]
+        b.splits.iter().map(|(l, a, cc)| Leg { ledger: l.clone(), dr: sign * a, bill: None, cc: Some(cc.clone()).filter(|x| !x.is_empty()) }).collect()
+    };
+    let bank_leg = Leg { ledger: b.account.clone(), dr: -sign * amt, bill: None, cc: None };
+    let legs = if b.debit > 0 {
+        others.push(bank_leg);
+        others
+    } else {
+        let mut v = vec![bank_leg];
+        v.extend(others);
+        v
     };
     let v = Voucher {
         vtype: vt.into(),
@@ -530,8 +556,22 @@ mod tests {
         assert!(build_doc(&d, &cfg()).0.is_none());
     }
     #[test]
+    fn split_payment_has_one_line_per_division() {
+        let cfg = Cfg { fy: "2026-27".into(), client_state: "33".into(), led: Default::default() };
+        let mut b = BankIn { account: "HDFC Bank CA 4471".into(), date: "2026-04-12".into(), narr: "CHQ 1021 SHREE LAKSHMI".into(), reference: "1021".into(), debit: 10000000, credit: 0, ledger: "(Split)".into(), vtype: "Payment".into(), splits: vec![("Shree Lakshmi Cotton".into(), 6000000, "Spinning".into()), ("Shree Lakshmi Cotton".into(), 4000000, "Weaving".into())] };
+        let (v, ck) = build_bank(&b, &cfg);
+        assert!(ck.errors.is_empty(), "{:?}", ck.errors);
+        let v = v.unwrap();
+        assert_eq!(v.legs.len(), 3);
+        assert_eq!(v.balance(), 0);
+        let x = v.to_xml();
+        assert!(x.contains("<COSTCENTREALLOCATIONS.LIST><NAME>Spinning</NAME><AMOUNT>-60000.00</AMOUNT>"));
+        b.splits[1].1 = 3999999;
+        assert!(!build_bank(&b, &cfg).1.errors.is_empty());
+    }
+    #[test]
     fn bank_payment() {
-        let b = BankIn { account: "HDFC Bank CA 4471".into(), date: "2026-04-12".into(), narr: "UPI rent".into(), reference: "".into(), debit: 8500000, credit: 0, ledger: "Rent".into(), vtype: "Payment".into() };
+        let b = BankIn { account: "HDFC Bank CA 4471".into(), date: "2026-04-12".into(), narr: "UPI rent".into(), reference: "".into(), debit: 8500000, credit: 0, ledger: "Rent".into(), vtype: "Payment".into(), splits: vec![] };
         let (v, _) = build_bank(&b, &cfg());
         let v = v.unwrap();
         assert_eq!(v.balance(), 0);
@@ -567,7 +607,7 @@ mod tests {
         d.ledger = "Sales".into();
         d.doc_no = "KSM/0412".into();
         let (sv, _) = build_doc(&d, &cfg());
-        let b = BankIn { account: "HDFC Bank CA 4471".into(), date: "2026-04-12".into(), narr: "UPI rent".into(), reference: "".into(), debit: 8500000, credit: 0, ledger: "Rent".into(), vtype: "Payment".into() };
+        let b = BankIn { account: "HDFC Bank CA 4471".into(), date: "2026-04-12".into(), narr: "UPI rent".into(), reference: "".into(), debit: 8500000, credit: 0, ledger: "Rent".into(), vtype: "Payment".into(), splits: vec![] };
         let (bv, _) = build_bank(&b, &cfg());
         for (name, x) in [("purchase", p.unwrap().to_xml()), ("sales", sv.unwrap().to_xml()), ("bank_payment", bv.unwrap().to_xml())] {
             let path = format!("{}/tests/golden/{name}.xml", env!("CARGO_MANIFEST_DIR"));

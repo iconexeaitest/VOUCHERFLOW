@@ -20,7 +20,7 @@ const SHOTS = process.argv[2] || '';
     await p.waitForTimeout(450);
     const title = await p.$eval('.main', m => m.innerText.slice(0, 60)).catch(() => '');
     if (!title.trim()) errs.push(`${id}: empty screen`); else ok++;
-    if (SHOTS && ['C2', 'B1', 'S3', 'S4', 'S5', 'R11', 'R12', 'R13', 'R14', 'R15'].includes(id))
+    if (SHOTS && ['C1', 'C2', 'B1', 'B4', 'L2', 'S5', 'R11', 'R12', 'R13', 'R14', 'R15'].includes(id))
       await p.screenshot({ path: `${SHOTS}/app_${id}.png` });
   }
   // A few v3 actions that need no outside service.
@@ -33,6 +33,15 @@ const SHOTS = process.argv[2] || '';
   await p.click('.ri[data-go="R11"]'); await p.waitForTimeout(600);
   const per = await p.$$eval('#per option', x => x.length);
   if (per < 1) errs.push('R11: no return period listed');
+  // Split dialog on the first withdrawal row in B1
+  await p.click('.ri[data-go="B1"]'); await p.waitForTimeout(500);
+  const rowSel = 'tbody tr td input[type=checkbox]';
+  if (await p.$(rowSel)) {
+    await p.click(rowSel); await p.click('#spl'); await p.waitForTimeout(500);
+    if (!(await p.$('.dlg #spAdd'))) errs.push('B1: split dialog did not open');
+    else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_B1_split.png` });
+    const cancel = await p.$('.dlg .ft button'); if (cancel) await cancel.click();
+  }
   await b.close();
   console.log(`${ok}/${ids.length} screens rendered; ${errs.length} problem(s)`);
   errs.forEach(e => console.log('  ' + e));

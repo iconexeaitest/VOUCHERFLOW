@@ -51,6 +51,20 @@ CREATE TABLE IF NOT EXISTS signoff(
 CREATE TABLE IF NOT EXISTS ai_log(
   id INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, provider TEXT, model TEXT, bank_id INTEGER,
   prompt_sha256 TEXT, masked TEXT, answer TEXT, outcome TEXT);
+CREATE TABLE IF NOT EXISTS bank_split(
+  id INTEGER PRIMARY KEY, bank_id INTEGER NOT NULL, line INTEGER NOT NULL, ledger TEXT NOT NULL, amount INTEGER NOT NULL, cc TEXT, note TEXT);
+CREATE INDEX IF NOT EXISTS bank_split_bank ON bank_split(bank_id);
+CREATE TABLE IF NOT EXISTS split_seen(
+  id INTEGER PRIMARY KEY, ts TEXT, actor TEXT, bank_id INTEGER, key TEXT, direction TEXT, sig TEXT, lines TEXT);
+CREATE TABLE IF NOT EXISTS split_rule(
+  id INTEGER PRIMARY KEY, key TEXT NOT NULL, direction TEXT NOT NULL, lines TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0,
+  origin TEXT NOT NULL, status TEXT NOT NULL, support INTEGER NOT NULL DEFAULT 0, created TEXT);
+CREATE VIEW IF NOT EXISTS bank_lines AS
+  SELECT b.id, b.account, b.txn_date, b.ledger, b.vtype, b.debit, b.credit, b.basis, '' AS cc FROM bank b
+   WHERE NOT EXISTS (SELECT 1 FROM bank_split x WHERE x.bank_id=b.id)
+  UNION ALL
+  SELECT b.id, b.account, b.txn_date, x.ledger, b.vtype, CASE WHEN b.debit>0 THEN x.amount ELSE 0 END, CASE WHEN b.credit>0 THEN x.amount ELSE 0 END, b.basis, COALESCE(x.cc,'')
+   FROM bank b JOIN bank_split x ON x.bank_id=b.id;
 CREATE TABLE IF NOT EXISTS tally_book(
   id INTEGER PRIMARY KEY, pulled TEXT NOT NULL, account TEXT NOT NULL, vdate TEXT, vno TEXT, vtype TEXT, reference TEXT, narr TEXT, amount INTEGER);
 "#;
@@ -74,8 +88,98 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("rule", "note", "TEXT"),
 ];
 
-pub fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {
+// ------------------------------------------------------------------ encryption (SQLCipher)
+// Every workspace is encrypted with SQLCipher (AES-256, HMAC per page). The 256-bit key is made once per
+// Windows user and kept in Windows Credential Manager ("VoucherFlow/db_key"); S5 shows it as a recovery key.
+
+static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn valid_key(k: &str) -> bool {
+    k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn set_key(k: &str) {
+    if valid_key(k) {
+        KEY.set(k.to_ascii_lowercase()).ok();
+    }
+}
+
+pub fn key() -> String {
+    KEY.get().cloned().unwrap_or_default()
+}
+
+/// True when the file is an unencrypted SQLite database (workspaces made before 0.4).
+pub fn is_plain(path: &std::path::Path) -> bool {
+    use std::io::Read;
+    let mut b = [0u8; 16];
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut b)).map(|_| &b == b"SQLite format 3\0").unwrap_or(false)
+}
+
+fn apply_key(c: &Connection, k: &str) -> rusqlite::Result<()> {
+    if !k.is_empty() {
+        if !valid_key(k) {
+            return Err(rusqlite::Error::InvalidParameterName("key must be 64 hex characters".into()));
+        }
+        c.execute_batch(&format!("PRAGMA key = \"x'{k}'\";"))?;
+    }
+    // reading the schema fails here if the key is wrong
+    c.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))?;
+    Ok(())
+}
+
+/// Open a workspace file with a given key ("" for a plain SQLite file).
+pub fn open_with_key(path: &std::path::Path, k: &str) -> rusqlite::Result<Connection> {
     let c = Connection::open(path)?;
+    apply_key(&c, k)?;
+    Ok(c)
+}
+
+/// Write a full copy of the open database to `dest`, encrypted with key `k`.
+pub fn export_to(c: &Connection, dest: &std::path::Path, k: &str) -> rusqlite::Result<()> {
+    if !valid_key(k) {
+        return Err(rusqlite::Error::InvalidParameterName("key must be 64 hex characters".into()));
+    }
+    c.execute("ATTACH DATABASE ?1 AS vfexp KEY ?2", rusqlite::params![dest.to_string_lossy().to_string(), format!("x'{k}'")])?;
+    let r = c.query_row("SELECT sqlcipher_export('vfexp')", [], |_| Ok(()));
+    c.execute_batch("DETACH DATABASE vfexp")?;
+    r
+}
+
+/// Encrypt a plain workspace in place with the machine key. The plain copy is removed after the
+/// encrypted copy opens and holds the same number of audit entries.
+pub fn encrypt_in_place(path: &std::path::Path) -> rusqlite::Result<()> {
+    let k = key();
+    let tmp = path.with_extension("vfw.enc");
+    std::fs::remove_file(&tmp).ok();
+    let n_plain: i64 = {
+        let c = Connection::open(path)?;
+        let n = c.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
+        export_to(&c, &tmp, &k)?;
+        n
+    };
+    let n_enc: i64 = open_with_key(&tmp, &k)?.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
+    if n_plain != n_enc {
+        std::fs::remove_file(&tmp).ok();
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    std::fs::rename(&tmp, path).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    Ok(())
+}
+
+/// Open read-only with the machine key, for the client list.
+pub fn open_ro(path: &std::path::Path) -> Option<Connection> {
+    let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    let k = if is_plain(path) { String::new() } else { key() };
+    apply_key(&c, &k).ok()?;
+    Some(c)
+}
+
+pub fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {
+    if path.exists() && is_plain(path) && !key().is_empty() {
+        encrypt_in_place(path)?;
+    }
+    let c = Connection::open(path)?;
+    apply_key(&c, &key())?;
     c.busy_timeout(std::time::Duration::from_secs(5))?;
     c.execute_batch(SCHEMA)?;
     for (t, col, ty) in ADDED {

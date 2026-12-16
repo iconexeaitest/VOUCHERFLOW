@@ -1,6 +1,6 @@
-; VoucherFlow per-user installer (no admin rights). Build: makensis -DVER=0.3.0 installer/voucherflow.nsi
+; VoucherFlow per-user installer (no admin rights). Build: makensis -DVER=0.4.0 installer/voucherflow.nsi
 !ifndef VER
-  !define VER "0.3.0"
+  !define VER "0.4.0"
 !endif
 Unicode true
 Name "VoucherFlow ${VER}"
@@ -8,6 +8,8 @@ OutFile "..\dist\VoucherFlow-${VER}-setup.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\VoucherFlow"
 SetCompressor /SOLID lzma
+Icon "..\icons\icon.ico"
+UninstallIcon "..\icons\icon.ico"
 VIProductVersion "${VER}.0"
 VIAddVersionKey "ProductName" "VoucherFlow"
 VIAddVersionKey "FileVersion" "${VER}"
@@ -23,6 +25,8 @@ LicenseData "..\LICENSE"
 Section "VoucherFlow"
   SetOutPath "$INSTDIR"
   File "..\dist\VoucherFlow.exe"
+  ; WebView2 loader (Microsoft, redistributable) for the Tauri window; WebView2 itself is part of Windows 10 and 11
+  File "..\dist\WebView2Loader.dll"
   File "..\LICENSE"
   File "..\THIRD_PARTY_NOTICES.md"
   File /nonfatal "..\dist\sbom.cdx.json"
@@ -39,9 +43,11 @@ Section "VoucherFlow"
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VoucherFlow" "NoModify" 1
 SectionEnd
 
-; The uninstaller removes the program only. Client workspaces in %LOCALAPPDATA%\VoucherFlow are kept.
+; The uninstaller removes the program only. Client workspaces in %LOCALAPPDATA%\VoucherFlow are kept,
+; and so is the workspace key in Windows Credential Manager.
 Section "Uninstall"
   Delete "$INSTDIR\VoucherFlow.exe"
+  Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
   Delete "$INSTDIR\sbom.cdx.json"

@@ -286,9 +286,101 @@ pub const BANK_FIELDS: &[(&str, &[&str], bool)] = &[
     ("balance", &["closingbalance", "balance", "balanceinr", "runningbalance", "balanceamt", "availablebalance"], false),
 ];
 
-pub fn read_bank(name: &str, bytes: &[u8], swap: bool) -> Result<BankRead, String> {
+/// A bank statement layout defined by the user in B4: the header text of each column.
+/// Either `debit` and `credit`, or `amount` with a `drcr` column ("Dr"/"Cr", "D"/"C", "W"/"D").
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Preset {
+    pub name: String,
+    pub date: String,
+    pub narr: String,
+    #[serde(default)]
+    pub reference: String,
+    #[serde(default)]
+    pub debit: String,
+    #[serde(default)]
+    pub credit: String,
+    #[serde(default)]
+    pub amount: String,
+    #[serde(default)]
+    pub drcr: String,
+    #[serde(default)]
+    pub balance: String,
+    /// "dmy" (default) or "mdy"
+    #[serde(default)]
+    pub date_order: String,
+}
+
+impl Preset {
+    pub fn check(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err("Type the bank name".into());
+        }
+        if self.date.trim().is_empty() || self.narr.trim().is_empty() {
+            return Err("Choose the date and narration columns".into());
+        }
+        let split = !self.debit.trim().is_empty() && !self.credit.trim().is_empty();
+        let single = !self.amount.trim().is_empty() && !self.drcr.trim().is_empty();
+        if !split && !single {
+            return Err("Choose the withdrawal and deposit columns, or one amount column and its Dr/Cr column".into());
+        }
+        Ok(())
+    }
+    fn fields(&self) -> Vec<(&'static str, &str)> {
+        [("date", &self.date), ("narr", &self.narr), ("reference", &self.reference), ("debit", &self.debit), ("credit", &self.credit), ("amount", &self.amount), ("drcr", &self.drcr), ("balance", &self.balance)]
+            .into_iter()
+            .filter(|(_, h)| !h.trim().is_empty())
+            .map(|(f, h)| (f, h.as_str()))
+            .collect()
+    }
+}
+
+/// Header row and columns for a preset: every named header must be in one row (exact, case and spaces ignored).
+fn preset_header(rows: &[Vec<String>], p: &Preset) -> Option<(usize, std::collections::HashMap<String, usize>)> {
+    for (ri, row) in rows.iter().take(60).enumerate() {
+        let heads: Vec<String> = row.iter().map(|c| norm_head(c)).collect();
+        let mut map = std::collections::HashMap::new();
+        for (f, h) in p.fields() {
+            if let Some(i) = heads.iter().position(|x| *x == norm_head(h)) {
+                map.insert(f.to_string(), i);
+            }
+        }
+        if map.len() == p.fields().len() {
+            return Some((ri, map));
+        }
+    }
+    None
+}
+
+/// First rows of a statement and the columns found by the synonym search, to fill in the B4 form.
+/// header row and field -> column
+pub type HeaderMap = (usize, std::collections::HashMap<String, usize>);
+
+pub fn sample(name: &str, bytes: &[u8]) -> Result<(Vec<Vec<String>>, Option<HeaderMap>), String> {
     let rows = read_table(name, bytes)?;
-    let (hi, map) = find_header(&rows, BANK_FIELDS).ok_or("No header row with date, narration, withdrawal/debit and deposit/credit columns was found in the first 40 rows")?;
+    let guess = find_header(&rows, BANK_FIELDS);
+    Ok((rows.into_iter().take(30).collect(), guess))
+}
+
+fn drcr_is_debit(v: &str) -> Option<bool> {
+    let t = v.trim().to_ascii_uppercase();
+    match t.as_str() {
+        "DR" | "D" | "DEBIT" | "W" | "WDL" | "WITHDRAWAL" | "DR." => Some(true),
+        "CR" | "C" | "CREDIT" | "DEP" | "DEPOSIT" | "CR." => Some(false),
+        _ => None,
+    }
+}
+
+pub fn read_bank(name: &str, bytes: &[u8], swap: bool) -> Result<BankRead, String> {
+    read_bank_with(name, bytes, swap, None)
+}
+
+pub fn read_bank_with(name: &str, bytes: &[u8], swap: bool, preset: Option<&Preset>) -> Result<BankRead, String> {
+    let rows = read_table(name, bytes)?;
+    let (hi, map) = match preset {
+        Some(p) => preset_header(&rows, p).ok_or_else(|| format!("The headers of bank format '{}' are not all in one row of this file. Check the format in B4.", p.name))?,
+        None => find_header(&rows, BANK_FIELDS).ok_or("No header row with date, narration, withdrawal/debit and deposit/credit columns was found in the first 40 rows. Define the format in B4.")?,
+    };
+    let mdy = preset.map(|p| p.date_order == "mdy").unwrap_or(false);
     let get = |r: &Vec<String>, f: &str| map.get(f).and_then(|i| r.get(*i)).cloned().unwrap_or_default();
     let mut out = vec![];
     let mut skipped = vec![];
@@ -296,15 +388,34 @@ pub fn read_bank(name: &str, bytes: &[u8], swap: bool) -> Result<BankRead, Strin
         if r.iter().all(|c| c.trim().is_empty()) {
             continue;
         }
-        let d = get(r, "date");
+        let mut d = get(r, "date");
+        if mdy {
+            let p: Vec<&str> = d.trim().split(['/', '-', '.']).collect();
+            if p.len() == 3 {
+                d = format!("{}-{}-{}", p[1], p[0], p[2]);
+            }
+        }
         let Some(iso) = date(&d) else {
             if !d.trim().is_empty() || !get(r, "narr").trim().is_empty() {
                 skipped.push(format!("row {}: date '{}' not read", i + 1, d));
             }
             continue;
         };
-        let mut debit = amt(&get(r, "debit")).unwrap_or(0).abs();
-        let mut credit = amt(&get(r, "credit")).unwrap_or(0).abs();
+        let (mut debit, mut credit) = if map.contains_key("amount") {
+            let a = amt(&get(r, "amount")).unwrap_or(0).abs();
+            match drcr_is_debit(&get(r, "drcr")) {
+                Some(true) => (a, 0),
+                Some(false) => (0, a),
+                None => {
+                    if a != 0 {
+                        skipped.push(format!("row {}: Dr/Cr mark '{}' not read", i + 1, get(r, "drcr")));
+                    }
+                    continue;
+                }
+            }
+        } else {
+            (amt(&get(r, "debit")).unwrap_or(0).abs(), amt(&get(r, "credit")).unwrap_or(0).abs())
+        };
         if swap {
             std::mem::swap(&mut debit, &mut credit);
         }
@@ -797,6 +908,20 @@ pub fn read_gstr1(v: &Value) -> (Vec<Doc>, Vec<String>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn preset_amount_with_drcr_and_mdy() {
+        let t = "Statement of account\nTxn Dt,Remarks,Amt,Type,Bal\n04/02/2026,NEFT KAVERI,1000.00,CR,5000.00\n04/03/2026,CHQ 101 RENT,400.00,DR,4600.00\n";
+        let p = super::Preset { name: "Test Bank".into(), date: "Txn Dt".into(), narr: "Remarks".into(), amount: "Amt".into(), drcr: "Type".into(), balance: "Bal".into(), date_order: "mdy".into(), ..Default::default() };
+        p.check().unwrap();
+        let r = super::read_bank_with("s.csv", t.as_bytes(), false, Some(&p)).unwrap();
+        assert_eq!(r.rows.len(), 2);
+        assert_eq!(r.rows[0].date, "2026-04-02");
+        assert_eq!((r.rows[0].credit, r.rows[1].debit), (100000, 40000));
+        assert!(r.balance_breaks.is_empty());
+        let bad = super::Preset { name: "X".into(), date: "Txn Dt".into(), narr: "Remarks".into(), ..Default::default() };
+        assert!(bad.check().is_err());
+    }
+
     use super::*;
     #[test]
     fn amounts() {

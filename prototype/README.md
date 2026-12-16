@@ -1,15 +1,16 @@
-# VoucherFlow 0.3.0
+# VoucherFlow 0.4.0
 
-A working prototype of the auditor's posting desk for TallyPrime. It runs as one Windows program (`VoucherFlow.exe`, about 8 MB) and keeps everything on the PC.
+A working prototype of the auditor's posting desk for TallyPrime. It runs as one Windows program (`VoucherFlow.exe`, about 30 MB with the OCR models) in its own Tauri window, and keeps everything on the PC, encrypted.
 
 ## Run it
 
-1. Run `VoucherFlow-0.3.0-setup.exe` (per-user install, no admin rights, Start-menu shortcut), or unzip `VoucherFlow-0.3.0-win64.zip` into any folder.
+1. Run `VoucherFlow-0.4.0-setup.exe` (per-user install, no admin rights, Start-menu shortcut). Or unzip `VoucherFlow-0.4.0-win64.zip` and run the exe from any folder (portable).
 2. Double-click `VoucherFlow.exe`.
-   - A small console window opens and stays open while you work.
-   - The app opens in a Microsoft Edge app window, or in your default browser if Edge is not installed.
-3. In C1, click **Load demo workspace** to see every screen with sample data. Alternatively, create a client and import your own files in C2.
-4. To stop the app, click **Quit**, or close the console window.
+   - The app opens in its own window (Tauri, using the WebView2 runtime that is part of Windows 10 and 11). No console window opens.
+   - If WebView2 is missing, the app opens in a Microsoft Edge app window or the default browser instead.
+3. Open S5 and click **Show recovery key**. Write the key down and keep it safe: it is the only way to open the workspaces after Windows is reinstalled.
+4. In C1, click **Load demo workspace** to see every screen with sample data. Alternatively, create a client and import your own files in C2.
+5. To stop the app, click **Quit**, or close the window.
 
 **Windows SmartScreen warning.** The exe is not code-signed yet, so Windows shows "Windows protected your PC". Click **More info → Run anyway**. For firm-wide use, the plan in docs/02 §5 applies: a self-signed firm certificate first, a commercial certificate later.
 
@@ -19,12 +20,13 @@ A working prototype of the auditor's posting desk for TallyPrime. It runs as one
 
 | What | Where |
 |---|---|
-| One workspace per client and year | `%LOCALAPPDATA%\VoucherFlow\clients\*.vfw` (SQLite) |
+| One workspace per client and year | `%LOCALAPPDATA%\VoucherFlow\clients\*.vfw` (SQLite, encrypted with SQLCipher AES-256) |
+| Bank formats (B4) | `%LOCALAPPDATA%\VoucherFlow\bank_presets.json` |
 | XML and Zoho files written for import | `%LOCALAPPDATA%\VoucherFlow\outbox\<workspace>\` |
 | Files waiting to be imported | `%LOCALAPPDATA%\VoucherFlow\inbox\<workspace>\` (imported files move to `done\`) |
 | Snapshot backups (last 30) | `%LOCALAPPDATA%\VoucherFlow\backups\<workspace>\` |
 | Vendor letters | `%LOCALAPPDATA%\VoucherFlow\outbox\<workspace>\letters_<time>\` |
-| AI key, Zoho secret and refresh token | Windows Credential Manager, target `VoucherFlow/<name>`; never in a file |
+| Workspace key, AI key, Zoho secret and refresh token | Windows Credential Manager, target `VoucherFlow/<name>`; never in a file |
 | Session details for a second launch | `%LOCALAPPDATA%\VoucherFlow\instance.json` |
 
 VoucherFlow backs up the workspace before each posting batch. S5 also has **Back up now** and **Restore as a copy**. The audit trail, the posting register and the import register all travel inside the `.vfw` file.
@@ -52,7 +54,7 @@ The menu runs in this order:
 |---|---|
 | Client data | C1 clients, C2 import inbox, C3 ledger map |
 | Posting | P1 sales, P2 purchases, P3 GSTR-2B reconciliation, P4 GSTR-1 & 3B working |
-| Bank entries | B1 statement, B2 suspense groups, B3 statement checks |
+| Bank entries | B1 statement (with Split), B2 suspense groups, B3 statement checks, B4 bank formats |
 | Queries | Q1 |
 | Learning rules | L1 rules, L2 proposals, L3 library, L4 learner health |
 | Settings | S1 GST portal, S2 Tally, S3 Zoho, S4 AI corner, S5 sign-off & backups |
@@ -87,10 +89,14 @@ Every XLSX export uses Arial, with 14 pt headings and 12 pt body text. Each shee
 - Bank: mode, UTR and UPI ID; auditor flags (40A(3), 269ST, 269SS, round sums, Sunday, TDS thresholds); contra pairing; bank book from Tally and R15 BRS.
 - Learner: proposals, similar-row suggestions, rule ageing, and masked AI suggestions that a person must confirm. Each AI call is logged.
 - S5 sign-off by a second person, period lock, backups, `.vfwp` working papers.
+- SQLCipher encryption of workspaces and backups, recovery key, bringing a workspace from another PC.
+- OCR of scanned statements (PDF, PNG, JPEG) on the PC with the open-source ocrs engine.
+- B4 bank formats; split entries by ledger and cost centre, split rules and split proposals.
+- Tauri 2 desktop window.
 
 **Not built yet:**
-- OCR for scanned PDFs; per-bank presets; split proposals; a background folder watcher.
-- Workspace encryption (SQLCipher); roles tied to Windows logins; code signing and an updater; the Tauri shell.
+- Automatic inbox watching (Scan is a click today).
+- Roles tied to Windows logins; code signing (needs the firm's certificate); an updater.
 - Reverse-charge vouchers: listed and paid in cash in R12, not posted.
 - GST portal automation: gated off by design.
 - Proof in a real TallyPrime company: see `docs/08_Tally_Proof_Kit.md`.
@@ -122,7 +128,7 @@ cargo deny check licenses bans sources
 python3 tests/api_test.py
 ```
 
-The API test starts the app with stand-ins for Tally (`tests/faketally.py`) and for the AI and Zoho services (`tests/fakeservices.py`), and runs 68 checks. With the app running, `node tests/ui_test.js` opens every screen in a browser. `python3 tools/sbom.py` writes a CycloneDX SBOM. `makensis installer/voucherflow.nsi` builds the installer.
+The API test starts the app with stand-ins for Tally (`tests/faketally.py`) and for the AI and Zoho services (`tests/fakeservices.py`), and runs 84 checks. With the app running, `node tests/ui_test.js` opens every screen in a browser. `python3 tools/sbom.py` writes a CycloneDX SBOM. `makensis installer/voucherflow.nsi` builds the installer.
 
 ```bash
 cargo build --release --target x86_64-pc-windows-gnu

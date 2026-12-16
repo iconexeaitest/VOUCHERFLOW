@@ -6,7 +6,8 @@ use crate::parse::{self, BankRead, BankRow, Paise};
 use regex::Regex;
 
 /// Text of every page, one string per page.
-pub fn text(bytes: &[u8], password: &str) -> Result<Vec<String>, String> {
+/// Page text, and whether it came from OCR (scanned pages).
+pub fn text(bytes: &[u8], password: &str) -> Result<(Vec<String>, bool), String> {
     let doc = if password.is_empty() { lopdf::Document::load_mem(bytes) } else { lopdf::Document::load_mem_with_options(bytes, lopdf::LoadOptions::with_password(password)) };
     let doc = doc.map_err(|e| {
         let m = e.to_string();
@@ -26,9 +27,22 @@ pub fn text(bytes: &[u8], password: &str) -> Result<Vec<String>, String> {
         out.push(doc.extract_text(&[p]).unwrap_or_default());
     }
     if out.iter().all(|t| t.trim().is_empty()) {
-        return Err("The PDF has no text layer (a scanned image). OCR is not in this build: ask the bank for a CSV, XLS or text PDF.".into());
+        let pages = crate::ocr::pdf_images(&doc)?;
+        if pages.iter().all(|p| p.is_empty()) {
+            return Err("The PDF has no text layer and no page images that VoucherFlow can read.".into());
+        }
+        let mut txt = vec![];
+        for imgs in pages {
+            let mut t = String::new();
+            for img in imgs {
+                t += &crate::ocr::image_text(&img)?;
+                t.push('\n');
+            }
+            txt.push(t);
+        }
+        return Ok((txt, true));
     }
-    Ok(out)
+    Ok((out, false))
 }
 
 fn money_re() -> Regex {
@@ -145,7 +159,7 @@ mod tests {
     #[test]
     fn reads_text_pdf_by_balance() {
         let b = make_pdf(&["HDFC BANK Statement of account", "Opening Balance 1,00,000.00", "01/04/2026 NEFT CR-TIRUPUR GARMENTS 50,000.00 1,50,000.00", "02/04/2026 UPI/RENT/KUMAR 20,000.00 1,30,000.00", "03/04/2026 ATM WDL 5,000.00 1,25,000.00"]);
-        let t = text(&b, "").unwrap();
+        let t = text(&b, "").unwrap().0;
         let r = read(&t).unwrap();
         assert_eq!(r.rows.len(), 3, "{t:?}");
         assert_eq!((r.rows[0].credit, r.rows[1].debit, r.rows[2].debit), (5_000_000, 2_000_000, 500_000));
@@ -168,7 +182,7 @@ mod tests {
         let mut b = vec![];
         doc.save_to(&mut b).unwrap();
         assert!(text(&b, "").is_err());
-        let r = read(&text(&b, "1234").unwrap()).unwrap();
+        let r = read(&text(&b, "1234").unwrap().0).unwrap();
         assert_eq!((r.rows[0].credit, r.rows[1].debit), (50_000, 20_000));
     }
 }

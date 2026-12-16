@@ -24,4 +24,8 @@ fn main() {
     }
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("index.html");
     fs::write(out, html).unwrap();
+    // Windows: the Tauri desktop shell (window, icon, version resource)
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        tauri_build::build();
+    }
 }

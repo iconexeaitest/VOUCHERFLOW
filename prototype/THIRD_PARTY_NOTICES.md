@@ -140,3 +140,14 @@ All are under permissive licences (MIT, Apache-2.0, BSD, Zlib, Unicode-3.0, Unli
 | zlib-rs | 0.6.10 | Zlib |
 | zmij | 1.0.23 | MIT |
 | zopfli | 0.8.4 | Apache-2.0 |
+
+
+## OCR engine and models (0.4.0)
+
+- **ocrs** and **rten** (Robert Knight), MIT OR Apache-2.0. https://github.com/robertknight/ocrs
+- **OCR models** `models/text-detection.onnx` and `models/text-recognition.onnx`, from the ocrs model store, built into the exe.
+  The models were trained on open datasets, including HierText (CC BY-SA 4.0).
+  The model repository states no separate licence for the weights. Confirm their licence before any distribution outside the firm.
+- **SQLCipher** (Zetetic LLC), BSD-style licence, with **OpenSSL** (Apache-2.0), built in through rusqlite.
+- **Tauri 2** (The Tauri Programme), MIT OR Apache-2.0; uses Microsoft WebView2 on Windows.
+- **WebView2Loader.dll** (Microsoft), shipped beside the exe as permitted by the Microsoft WebView2 SDK licence; from the webview2-com-sys crate.

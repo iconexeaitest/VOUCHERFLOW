@@ -5,7 +5,7 @@ Needs Python 3.10+ and openpyxl (for the client-query round trip). Exit code 0 o
 import io, json, os, socket, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BIN = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "target", "debug", "voucherflow")
+BIN = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "target", "release", "voucherflow")
 APP, TALLY, SVC, HOLE = 18777, 19000, 19100, 19009
 TOKEN = "t3st"
 RESULTS = []
@@ -133,6 +133,41 @@ def run(data):
     pdfb = text_pdf(["Opening Balance 10,000.00", "01/04/2026 NEFT CR-GOKUL 5,000.00 15,000.00", "02/04/2026 CHQ 4411 RENT 2,000.00 13,000.00"])
     ip = imp("icici_apr.pdf", pdfb, kind="bank", account="ICICI CA 1200")
     check(ip.get("rows") == 2, "text PDF statement imported, direction from balance", ip)
+    # --- OCR: scanned statement as PNG and as a PDF with a JPEG page (fictional data)
+    dd = os.path.join(HERE, "data")
+    t0 = time.time()
+    io_ = imp("scan_apr.png", open(os.path.join(dd, "scan_statement.png"), "rb").read(), kind="bank", account="OCR Bank PNG")
+    check(io_.get("rows") == 4 and any("OCR" in n for n in io_.get("notes", [])) and any("carries" in n for n in io_.get("notes", [])), "scanned PNG statement read by OCR; balance carries", io_)
+    io2 = imp("scan_apr.pdf", open(os.path.join(dd, "scan_statement.pdf"), "rb").read(), kind="bank", account="OCR Bank PDF")
+    check(io2.get("rows") == 4 and any("carries" in n for n in io2.get("notes", [])), "scanned PDF statement read by OCR; balance carries", io2)
+    print(f"     (OCR of two pages took {time.time() - t0:.1f} s)")
+    # --- B4 bank format: one Amount column with a Dr/Cr column, month-first dates
+    fmt = {"name": "Test Co-op Bank", "date": "Txn Dt", "narr": "Remarks", "reference": "Chq", "amount": "Amt", "drcr": "Type", "balance": "Bal", "date_order": "mdy"}
+    check(call("/api/presets", fmt).get("saved") == "Test Co-op Bank", "bank format saved in B4")
+    csv = b"Co-op bank statement\nTxn Dt,Remarks,Chq,Amt,Type,Bal\n04/10/2026,CHQ SHREE LAKSHMI COTTON,2001,50000.00,DR,450000.00\n04/17/2026,CHQ SHREE LAKSHMI COTTON,2002,80000.00,DR,370000.00\n04/24/2026,CHQ SHREE LAKSHMI COTTON,2003,30000.00,DR,340000.00\n"
+    smp = call("/api/presets/sample?name=coop.csv", raw_body=csv)
+    check(len(smp.get("rows", [])) >= 4, "sample rows shown to define the format", smp)
+    auto = imp("coop.csv", csv, kind="bank", account="Co-op CA 77")
+    check("error" in auto, "without the format the file is refused with a pointer to B4", auto)
+    ic = imp("coop.csv", csv, kind="bank", account="Co-op CA 77", preset="Test Co-op Bank")
+    check(ic.get("rows") == 3 and any("Test Co-op Bank" in n for n in ic.get("notes", [])) and any("carries" in n for n in ic.get("notes", [])), "statement read with the bank format; Dr/Cr and dates right", ic)
+    # --- Split: one cheque shared by two divisions, three times -> split proposal
+    coop = call("/api/bank?account=" + urllib.parse.quote("Co-op CA 77"))["rows"]
+    coop.sort(key=lambda r: r["id"])
+    bad = call("/api/bank/split", {"id": coop[0]["id"], "lines": [{"ledger": "Shree Lakshmi Cotton", "amount": "30000", "cc": "Spinning"}, {"ledger": "Shree Lakshmi Cotton", "amount": "19999", "cc": "Weaving"}]})
+    check("error" in bad and "difference" in bad["error"], "split that does not add up is refused", bad)
+    for r in coop:
+        a = r["debit"]
+        sp = call("/api/bank/split", {"id": r["id"], "lines": [{"ledger": "Shree Lakshmi Cotton", "amount": f"{a*0.6/100:.2f}", "cc": "Spinning"}, {"ledger": "Shree Lakshmi Cotton", "amount": f"{(a - round(a*0.6))/100:.2f}", "cc": "Weaving"}]})
+    check(sp.get("lines") == 2 and sp.get("proposed") == 1, "three equal splits create a split proposal", sp)
+    sr = call("/api/split_rules")
+    check(any(x["status"] == "open" and x["support"] == 3 for x in sr), "split proposal waits in L2 with support 3", sr)
+    call("/api/tally/create_ledgers", {"names": ["Co-op CA 77"], "parent": "Bank Accounts"}); call("/api/tally/ledgers", {})
+    pr = call("/api/post", {"table": "bank", "ids": [coop[0]["id"]], "target": "tally"})
+    log = open(os.path.join(WORK, "tally_log.txt")).read()
+    check(pr.get("summary", {}).get("posted") == 1 and "<COSTCENTREALLOCATIONS.LIST><NAME>Spinning</NAME>" in log, "split voucher posted with one line per cost centre", pr)
+    r4 = sheets("R4")
+    check("Shree Lakshmi Cotton" in json.dumps(r4) and "(Split)" not in json.dumps(r4), "R4 shows split ledgers, not the split marker")
     sim = call("/api/bank/similar", {})
     check("suggested" in sim, "similarity suggester ran", sim)
     age = call("/api/learner/age", {})
@@ -163,7 +198,7 @@ def run(data):
     call("/api/zoho/secrets", {"client_secret": "cs-test", "refresh_token": "rt-test"})
     zt = call("/api/zoho/test", {})
     check(zt.get("accounts") == 13, "Zoho sign-in and chart of accounts", zt)
-    zids = [r["id"] for r in call("/api/bank")["rows"] if r["ledger"] not in ("Suspense",) and r["status"] in ("imported",) and r["account"] == acct and not (r["basis"] or "").startswith(("AI", "Similar"))][:4]
+    zids = [r["id"] for r in call("/api/bank?account=" + urllib.parse.quote(acct))["rows"] if r["ledger"] not in ("Suspense",) and r["status"] in ("imported",) and r["account"] == acct and not (r["basis"] or "").startswith(("AI", "Similar"))][:4]
     zp = call("/api/post", {"table": "bank", "ids": zids, "target": "zoho"})
     js = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{SVC}/journals").read())
     check(zp.get("summary", {}).get("posted", 0) == len(js) and len(js) >= 1, "journals created in Zoho Books through the API", (zp.get("summary"), len(js)))
@@ -227,9 +262,33 @@ def run(data):
     check(pdf[:8] == b"%PDF-1.4" and pdf.rstrip().endswith(b"%%EOF"), "PDF summary of a report")
     for rid in ["R%d" % k for k in range(1, 16)]:
         check(sheets(rid), f"{rid} renders")
+    # --- SQLCipher: workspaces are encrypted on disk
+    wsp = os.path.join(data, "clients", ws)
+    check(open(wsp, "rb").read(16) != b"SQLite format 3\x00", "workspace file is encrypted on disk")
+    try:
+        sqlite3.connect(wsp).execute("SELECT count(*) FROM audit").fetchone(); plain_read = True
+    except sqlite3.DatabaseError:
+        plain_read = False
+    check(not plain_read, "plain SQLite cannot read the workspace")
+    key = open(os.path.join(data, ".dbkey")).read().strip()
+    rk = call("/api/key/recovery", {"confirm": "SHOW"})
+    check(rk.get("key", "").replace("-", "").lower() == key, "recovery key shown matches the workspace key")
+    bk = call("/api/backups")["files"][0]["name"]
+    raw = open(os.path.join(bk_dir := call("/api/backups")["folder"], bk), "rb").read()
+    check(raw[:16] != b"SQLite format 3\x00", "backups are encrypted too")
+    bad = call("/api/workspace/bring?name=moved.vfw&key=" + "0" * 64, raw_body=raw)
+    check("error" in bad, "a wrong recovery key is refused", bad)
+    good = call("/api/workspace/bring?name=moved.vfw&key=" + rk["key"], raw_body=raw)
+    check(good.get("file") == "moved.vfw", "workspace from another PC brought in with its recovery key", good)
+    old = os.path.join(data, "clients", "legacy.vfw")
+    lc = sqlite3.connect(old); lc.execute("CREATE TABLE note(x)"); lc.execute("INSERT INTO note VALUES('kept')"); lc.commit(); lc.close()
+    o = call("/api/client/open", {"file": "legacy.vfw"})
+    check(o.get("file") == "legacy.vfw" and open(old, "rb").read(16) != b"SQLite format 3\x00", "an older plain workspace is encrypted when opened", o)
+    call("/api/client/open", {"file": ws})
     v = call("/api/audit/verify")
     check(v.get("ok"), "audit chain intact", v)
-    con = sqlite3.connect(os.path.join(data, "clients", ws)); con.execute("UPDATE audit SET detail=detail||' x' WHERE id=5"); con.commit(); con.close()
+    import sqlcipher3
+    con = sqlcipher3.connect(wsp); con.execute(f"PRAGMA key = \"x'{key}'\""); con.execute("UPDATE audit SET detail=detail||' x' WHERE id=5"); con.commit(); con.close()
     v = call("/api/audit/verify")
     check(not v.get("ok") and v.get("broken_at") == 5, "tampering with the audit trail is detected", v)
 

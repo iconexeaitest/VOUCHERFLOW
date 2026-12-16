@@ -24,7 +24,7 @@ jobs:
       - run: python3 tools/sbom.py sbom.cdx.json
       - name: API end-to-end
         run: |
-          pip install openpyxl
+          pip install openpyxl sqlcipher3-binary
           cargo build --release --locked
           python3 tests/api_test.py
       - uses: actions/upload-artifact@v4

@@ -1,5 +1,7 @@
-//! VoucherFlow prototype. A local server bound to 127.0.0.1 on a random port, opened in an
-//! Edge app window. Every API call carries a per-session token; the Host header is checked.
+// Release builds on Windows open no console window: the Tauri window is the app.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+//! VoucherFlow prototype. A local server bound to 127.0.0.1 on a random port, opened in a
+//! Tauri (WebView2) window on Windows. Every API call carries a per-session token; the Host header is checked.
 //! Data lives in %LOCALAPPDATA%\VoucherFlow: one SQLite workspace (.vfw) per client.
 
 mod ai;
@@ -8,11 +10,13 @@ mod classify;
 mod cred;
 mod db;
 mod gst;
+mod ocr;
 mod parse;
 mod pdf;
 mod pdfbank;
 mod recon;
 mod report;
+mod split;
 mod tally;
 mod v3;
 
@@ -250,16 +254,32 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
     }
 
     let is_pdf = lower.ends_with(".pdf");
-    let is_bank = is_pdf || kind == "bank" || (kind == "auto" && parse::read_bank(&name, body, false).is_ok());
+    let is_img = [".png", ".jpg", ".jpeg"].iter().any(|x| lower.ends_with(x));
+    let preset = match q.get("preset").filter(|p| !p.trim().is_empty()) {
+        Some(n) => Some(v3::preset(app, n)?),
+        None => None,
+    };
+    let is_bank = is_pdf || is_img || preset.is_some() || kind == "bank" || (kind == "auto" && parse::read_bank(&name, body, false).is_ok());
     if is_bank {
         let account = q.get("account").cloned().filter(|a| !a.trim().is_empty()).unwrap_or_else(|| "Bank Account".into());
         let swap = q.get("swap").map(|x| x == "1").unwrap_or(false);
-        let br = if is_pdf { pdfbank::read(&pdfbank::text(body, q.get("pwd").map(|x| x.as_str()).unwrap_or(""))?)? } else { parse::read_bank(&name, body, swap)? };
-        if is_pdf {
+        let mut ocr_used = false;
+        let br = if is_pdf || is_img {
+            let (pages, ocr) = if is_img { (vec![ocr::file_text(body)?], true) } else { pdfbank::text(body, q.get("pwd").map(|x| x.as_str()).unwrap_or(""))? };
+            ocr_used = ocr;
+            pdfbank::read(&pages)?
+        } else { parse::read_bank_with(&name, body, swap, preset.as_ref())? };
+        if let Some(p) = &preset {
+            notes.push(format!("Read with bank format '{}'", p.name));
+        }
+        if ocr_used {
+            notes.push("Scanned statement read by OCR on this PC: check each row against the image before posting. The balance check below shows rows that did not read cleanly".into());
+        }
+        if is_pdf || is_img {
             notes.push("PDF statement: withdrawal or deposit read from the running balance".into());
         }
         if br.looks_swapped && q.get("as_read").map(|x| x != "1").unwrap_or(true) {
-            let flipped = parse::read_bank(&name, body, true)?.balance_breaks.len();
+            let flipped = parse::read_bank_with(&name, body, true, preset.as_ref())?.balance_breaks.len();
             return Ok(json!({"swapped": true, "message": format!("The running balance does not carry at {} row(s) as the file is read. With the withdrawal and deposit columns swapped, it does not carry at {flipped} row(s). The column headings are probably the wrong way round.", br.balance_breaks.len())}));
         }
         skipped = br.skipped.clone();
@@ -299,6 +319,7 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         }
         notes.extend(anchor_balances(c, &account, bid, &br)?);
         let flagged = bankx::refresh(c)?;
+        split::apply_rules(c)?;
         if flagged > 0 {
             notes.push(format!("{flagged} row(s) in this workspace carry auditor flags (R14)"));
         }
@@ -480,7 +501,7 @@ fn reclassify(app: &App) -> Result<i64, String> {
     let c = app.c()?;
     let (rules, memory, lib) = load_rules(c)?;
     let rows: Vec<(i64, String, i64)> = {
-        let mut st = c.prepare("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown','paired') AND basis<>'User'").map_err(es)?;
+        let mut st = c.prepare("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown','paired') AND basis NOT IN ('User','User split') AND basis NOT LIKE 'Split rule%'").map_err(es)?;
         let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(es)?.collect::<Result<Vec<_>, _>>().map_err(es)?;
         v
     };
@@ -488,7 +509,9 @@ fn reclassify(app: &App) -> Result<i64, String> {
     for (id, narr, debit) in rows {
         let h = classify::resolve(&narr, debit > 0, &rules, &memory, lib);
         n += c.execute("UPDATE bank SET ledger=?1, vtype=?2, basis=?3, rule_id=?4 WHERE id=?5 AND (ledger IS NOT ?1 OR basis IS NOT ?3)", params![h.ledger, h.vtype, h.basis, h.rule_id, id]).map_err(es)? as i64;
+        c.execute("DELETE FROM bank_split WHERE bank_id=?1", [id]).map_err(es)?;
     }
+    n += split::apply_rules(c)?;
     Ok(n)
 }
 
@@ -585,7 +608,7 @@ fn build(app: &App, table: &str, id: i64) -> Result<Built, String> {
         Built { v, errors: ck.errors, warnings: ck.warnings, idem: db::sha256_hex(format!("{company}|{kind}|{}|{who}|{}|{}|{}", d.doc_type, s(&r, "doc_norm"), d.doc_date, d.total).as_bytes()), party: d.party, reference: d.doc_no }
     } else {
         let r = qj(c, "SELECT * FROM bank WHERE id=?1", &[&id])?.pop().ok_or("Record not found")?;
-        let bi = tally::BankIn { account: s(&r, "account"), date: s(&r, "txn_date"), narr: s(&r, "narr"), reference: s(&r, "reference"), debit: i(&r, "debit"), credit: i(&r, "credit"), ledger: s(&r, "ledger"), vtype: s(&r, "vtype") };
+        let bi = tally::BankIn { account: s(&r, "account"), date: s(&r, "txn_date"), narr: s(&r, "narr"), reference: s(&r, "reference"), debit: i(&r, "debit"), credit: i(&r, "credit"), ledger: s(&r, "ledger"), vtype: s(&r, "vtype"), splits: split::lines(c, id)?.into_iter().map(|l| (l.ledger, l.amount, l.cc)).collect() };
         let ord: i64 = c
             .query_row("SELECT COUNT(*) FROM bank WHERE batch_id=?1 AND account=?2 AND txn_date=?3 AND debit=?4 AND credit=?5 AND narr=?6 AND id<?7", params![i(&r, "batch_id"), bi.account, bi.date, bi.debit, bi.credit, bi.narr, id], |x| x.get(0))
             .map_err(es)?;
@@ -952,7 +975,7 @@ fn report(app: &App, id: &str) -> Result<Vec<Sheet>, String> {
             ]
         }
         "R4" => {
-            let rows = qj(c, "SELECT account, ledger, vtype, COUNT(*) n, SUM(debit) dr, SUM(credit) cr, SUM(basis LIKE 'Rule%') r, SUM(basis LIKE 'Memory%') m, SUM(basis='User') u, SUM(basis='Library') l, SUM(basis='Unmatched') x FROM bank GROUP BY 1,2,3 ORDER BY 1, dr+cr DESC", &[])?;
+            let rows = qj(c, "SELECT account, ledger, vtype, COUNT(*) n, SUM(debit) dr, SUM(credit) cr, SUM(basis LIKE 'Rule%') r, SUM(basis LIKE 'Memory%') m, SUM(basis='User') u, SUM(basis='Library') l, SUM(basis='Unmatched') x FROM bank_lines GROUP BY 1,2,3 ORDER BY 1, dr+cr DESC", &[])?;
             vec![sh("By ledger", "R4 Bank classification by ledger", &[("Bank", 22.0), ("Ledger", 28.0), ("Voucher", 10.0), ("Rows", 7.0), ("Payments", 16.0), ("Receipts", 16.0), ("By rule", 9.0), ("By memory", 10.0), ("By user", 9.0), ("Library", 9.0), ("Unmatched", 10.0)], rows.iter().map(|r| vec![tx(r, "account"), tx(r, "ledger"), tx(r, "vtype"), Cell::N(i(r, "n")), mx(r, "dr"), mx(r, "cr"), Cell::N(i(r, "r")), Cell::N(i(r, "m")), Cell::N(i(r, "u")), Cell::N(i(r, "l")), Cell::N(i(r, "x"))]).collect(), vec![4, 5])]
         }
         "R5" => {
@@ -1015,7 +1038,7 @@ fn rp_statement(c: &Connection) -> Result<Vec<Sheet>, String> {
     let col_of = |acct: &str| banks.iter().position(|b| b == acct).map(|p| p + off);
     // grouped rows: (label, is_suspense, amounts per column)
     let group = |amount: &str| -> Result<Vec<(String, bool, Vec<i64>)>, String> {
-        let rows = qj(c, &format!("SELECT account, ledger, vtype, SUM({amount}) v FROM bank WHERE {amount}>0 GROUP BY 1,2,3"), &[])?;
+        let rows = qj(c, &format!("SELECT account, ledger, vtype, SUM({amount}) v FROM bank_lines WHERE {amount}>0 GROUP BY 1,2,3"), &[])?;
         let mut out: Vec<(String, bool, Vec<i64>)> = vec![];
         for r in rows {
             let led = s(&r, "ledger");
@@ -1230,7 +1253,7 @@ fn state(app: &App) -> Result<Value, String> {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().to_string();
             if n.ends_with(".vfw") {
-                let meta = Connection::open_with_flags(e.path(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok().map(|c| (db::meta_get(&c, "client_name"), db::meta_get(&c, "client_gstin"), db::meta_get(&c, "fy")));
+                let meta = db::open_ro(&e.path()).map(|c| (db::meta_get(&c, "client_name"), db::meta_get(&c, "client_gstin"), db::meta_get(&c, "fy")));
                 let (name, gstin, fy) = meta.unwrap_or_default();
                 let modified = e.metadata().ok().and_then(|m| m.modified().ok()).map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
                 clients.push(json!({"file": n, "name": name, "gstin": gstin, "fy": fy, "modified": modified}));
@@ -1423,6 +1446,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
                 let dir = if debit > 0 { "Dr" } else { "Cr" };
                 c.execute("INSERT INTO correction(ts,actor,bank_id,key,from_ledger,to_ledger,vtype,direction,from_basis) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![db::now(), app.actor, id, classify::memory_key(&narr), from, ledger, vtype, dir, fb]).map_err(es)?;
                 c.execute("UPDATE bank SET ledger=?1, vtype=?2, basis='User', rule_id=NULL WHERE id=?3", params![ledger, vtype, id]).map_err(es)?;
+                c.execute("DELETE FROM bank_split WHERE bank_id=?1", [id]).map_err(es)?;
                 n += 1;
             }
             let proposals = learn(c)?;
@@ -1788,9 +1812,33 @@ fn open_window(url: &str) {
     }
 }
 
+/// The workspace key for this Windows user: read from Credential Manager, or made once and stored there.
+/// On other systems (tests, development) it is kept in a file in the data folder.
+fn machine_key(dir: &Path) -> String {
+    if let Some(k) = cred::get("db_key").filter(|k| db::valid_key(k)) {
+        return k;
+    }
+    #[cfg(not(windows))]
+    if let Ok(k) = std::fs::read_to_string(dir.join(".dbkey")) {
+        if db::valid_key(k.trim()) {
+            return k.trim().to_string();
+        }
+    }
+    let mut b = [0u8; 32];
+    getrandom::getrandom(&mut b).expect("no system randomness");
+    let k: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    #[cfg(windows)]
+    cred::put("db_key", &k).expect("cannot store the workspace key in Windows Credential Manager");
+    #[cfg(not(windows))]
+    std::fs::write(dir.join(".dbkey"), &k).expect("cannot write the development key file");
+    let _ = dir;
+    k
+}
+
 fn main() {
     let dir = data_dir();
     std::fs::create_dir_all(dir.join("clients")).expect("cannot create the data folder");
+    db::set_key(&machine_key(&dir));
     let actor = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_else(|_| "user".into());
 
     // one instance per user: if one is running, bring its window up and leave
@@ -1799,7 +1847,7 @@ fn main() {
             let url = format!("http://127.0.0.1:{}/api/ping", i(&v, "port"));
             if ureq::get(&url).set("X-VF-Token", &s(&v, "token")).timeout(std::time::Duration::from_secs(2)).call().is_ok() {
                 println!("VoucherFlow is already running; opening its window.");
-                open_window(&format!("http://127.0.0.1:{}/#t={}", i(&v, "port"), s(&v, "token")));
+                show(&format!("http://127.0.0.1:{}/#t={}", i(&v, "port"), s(&v, "token")));
                 return;
             }
         }
@@ -1822,8 +1870,7 @@ fn main() {
     println!("Data folder : {}", dir.display());
     println!("Window      : {url}");
     println!("Keep this window open while you work. Close it (or use Quit in the app) to stop.");
-    open_window(&url);
-
+    let mut serve = move || {
     let hosts = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
     for mut req in server.incoming_requests() {
         let method = req.method().as_str().to_uppercase();
@@ -1876,5 +1923,51 @@ fn main() {
             Err(_) => json_resp(500, json!({"error": "Internal error. Nothing was posted by this request; see R9 for the last recorded step."})),
         };
         req.respond(resp).ok();
+    }
+    };
+    #[cfg(windows)]
+    if std::env::var("VF_NO_BROWSER").is_err() && shell::available() {
+        // the server runs beside the window; closing the window ends VoucherFlow
+        std::thread::spawn(serve);
+        shell::run(&url);
+        std::fs::remove_file(dir.join("instance.json")).ok();
+        std::process::exit(0);
+    }
+    open_window(&url);
+    serve();
+}
+
+/// Show the app: the Tauri window on Windows (WebView2), else an Edge app window or the browser.
+fn show(url: &str) {
+    #[cfg(windows)]
+    if std::env::var("VF_NO_BROWSER").is_err() && shell::available() {
+        shell::run(url);
+        return;
+    }
+    open_window(url);
+}
+
+#[cfg(windows)]
+mod shell {
+    /// WebView2 is part of Windows 10 and 11; when it is missing, VoucherFlow falls back to Edge or the browser.
+    pub fn available() -> bool {
+        tauri::webview_version().is_ok()
+    }
+    pub fn run(url: &str) {
+        let u: tauri::Url = url.parse().expect("local address");
+        tauri::Builder::default()
+            .setup(move |app| {
+                tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(u.clone()))
+                    .title("VoucherFlow")
+                    .inner_size(1440.0, 900.0)
+                    .min_inner_size(1024.0, 640.0)
+                    .center()
+                    // keep HTML drag and drop, so files can be dropped on C2
+                    .disable_drag_drop_handler()
+                    .build()?;
+                Ok(())
+            })
+            .run(tauri::generate_context!())
+            .expect("the VoucherFlow window could not start");
     }
 }

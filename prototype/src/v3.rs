@@ -41,7 +41,7 @@ pub fn backup(app: &App, why: &str) -> Result<String, String> {
     if p.exists() {
         return Ok(name);
     }
-    c.execute("VACUUM INTO ?1", [p.to_string_lossy().to_string()]).map_err(es)?;
+    db::export_to(c, &p, &db::key()).map_err(es)?;
     let mut all: Vec<_> = std::fs::read_dir(&d).map_err(es)?.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "vfw").unwrap_or(false)).collect();
     all.sort();
     while all.len() > 30 {
@@ -412,6 +412,25 @@ pub fn r15(c: &Connection) -> Result<Vec<Sheet>, String> {
 
 // ------------------------------------------------------------------ routes
 
+// ------------------------------------------------------------------ bank formats (B4)
+// Kept for the PC, not per client: header names are not client data.
+
+fn presets_path(app: &App) -> std::path::PathBuf {
+    app.dir.join("bank_presets.json")
+}
+
+pub fn presets(app: &App) -> Vec<crate::parse::Preset> {
+    std::fs::read_to_string(presets_path(app)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+pub fn preset(app: &App, name: &str) -> Result<crate::parse::Preset, String> {
+    presets(app).into_iter().find(|p| p.name == name).ok_or_else(|| format!("Bank format '{name}' is not defined. Define it in B4."))
+}
+
+fn save_presets(app: &App, v: &[crate::parse::Preset]) -> Result<(), String> {
+    std::fs::write(presets_path(app), serde_json::to_string_pretty(v).map_err(es)?).map_err(es)
+}
+
 pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, body: &[u8]) -> Result<Out, String> {
     let bj = || -> Result<Value, String> { if body.is_empty() { Ok(json!({})) } else { serde_json::from_slice(body).map_err(|e| format!("Bad request body: {e}")) } };
     let ok = |v: Value| Ok(Out::J(v));
@@ -571,6 +590,78 @@ pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String
                 backup(app, "signoff")?;
             }
             ok(json!({"ok": true}))
+        }
+        ("GET", "/api/bank/split") => {
+            let id: i64 = q.get("id").and_then(|x| x.parse().ok()).unwrap_or(0);
+            let c = app.c()?;
+            let r = qj(c, "SELECT id, txn_date, narr, debit, credit, ledger, status FROM bank WHERE id=?1", &[&id])?.pop().ok_or("Bank row not found")?;
+            let ls: Vec<Value> = crate::split::lines(c, id)?.into_iter().map(|l| json!({"ledger": l.ledger, "amount": l.amount, "cc": l.cc})).collect();
+            ok(json!({"row": r, "lines": ls}))
+        }
+        ("POST", "/api/bank/split") => ok(crate::split::save(app, &bj()?)?),
+        ("POST", "/api/bank/split/clear") => ok(crate::split::clear(app, i(&bj()?, "id"))?),
+        ("GET", "/api/split_rules") => ok(json!(qj(app.c()?, "SELECT * FROM split_rule ORDER BY status='open' DESC, id DESC", &[])?)),
+        ("POST", "/api/split_rules/decide") => {
+            let b = bj()?;
+            ok(crate::split::decide(app, i(&b, "id"), b.get("approve").and_then(|x| x.as_bool()).unwrap_or(false))?)
+        }
+        ("GET", "/api/presets") => ok(json!(presets(app))),
+        ("POST", "/api/presets") => {
+            let p: crate::parse::Preset = serde_json::from_slice(body).map_err(|e| format!("Bad request body: {e}"))?;
+            p.check()?;
+            let mut all = presets(app);
+            all.retain(|x| x.name != p.name);
+            all.push(p.clone());
+            all.sort_by(|a, b| a.name.cmp(&b.name));
+            save_presets(app, &all)?;
+            app.audit("preset.save", &format!("bank format '{}' saved", p.name)).ok();
+            ok(json!({"saved": p.name}))
+        }
+        ("POST", "/api/presets/delete") => {
+            let b = bj()?;
+            let n = s(&b, "name");
+            let mut all = presets(app);
+            all.retain(|x| x.name != n);
+            save_presets(app, &all)?;
+            app.audit("preset.delete", &format!("bank format '{n}' removed")).ok();
+            ok(json!({"deleted": n}))
+        }
+        ("POST", "/api/presets/sample") => {
+            let name = q.get("name").cloned().unwrap_or_else(|| "sample.csv".into());
+            let (rows, guess) = crate::parse::sample(&name, body)?;
+            let (hrow, map) = guess.map(|(r, m)| (r as i64, m)).unwrap_or((-1, Default::default()));
+            ok(json!({"rows": rows, "header_row": hrow, "guess": map}))
+        }
+        ("POST", "/api/key/recovery") => {
+            let b = bj()?;
+            if s(&b, "confirm") != "SHOW" {
+                return Err("Type SHOW to see the recovery key".into());
+            }
+            app.audit("key.recovery_shown", "workspace recovery key shown on screen").ok();
+            let k = db::key();
+            let grouped: Vec<String> = k.as_bytes().chunks(8).map(|c| String::from_utf8_lossy(c).to_uppercase()).collect();
+            ok(json!({"key": grouped.join("-")}))
+        }
+        ("POST", "/api/workspace/bring") => {
+            // A .vfw from another PC: open it with that PC's recovery key, re-encrypt it with this PC's key.
+            let name = q.get("name").cloned().unwrap_or_default();
+            let fname = std::path::Path::new(&name).file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            if !fname.ends_with(".vfw") || fname.contains(['/', '\\']) {
+                return Err("Choose a .vfw workspace file".into());
+            }
+            let dest = app.clients_dir().join(&fname);
+            if dest.exists() {
+                return Err(format!("{fname} is already in the clients folder. Rename the file and try again."));
+            }
+            let tmp = app.clients_dir().join(format!("{fname}.incoming"));
+            std::fs::write(&tmp, body).map_err(es)?;
+            let given: String = q.get("key").cloned().unwrap_or_default().chars().filter(|c| c.is_ascii_hexdigit()).collect();
+            let k = if db::is_plain(&tmp) { String::new() } else { given };
+            let r = db::open_with_key(&tmp, &k).map_err(|_| "The recovery key does not open this workspace".to_string()).and_then(|c| db::export_to(&c, &dest, &db::key()).map_err(es));
+            std::fs::remove_file(&tmp).ok();
+            r?;
+            app.audit("workspace.bring", &format!("{fname} brought from another PC and encrypted with this PC's key")).ok();
+            ok(json!({"file": fname}))
         }
         ("POST", "/api/lock") => {
             let b = bj()?;

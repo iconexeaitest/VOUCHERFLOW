@@ -1,12 +1,12 @@
-# 07 · Build status at version 0.3.0
+# 07 · Build status at version 0.4.0
 
 Status date: 16-12-2026. Branch `claude/stoic-sagan-4bo00z`. Measured against the v1.0 plan in [01](01_Evaluation_and_Build_Plan.md), with the v2 items in [05](05_Tally_Integration_v2.md) and [06](06_Internal_Agent_Framework.md).
 
 ## 1. Answer first
 
-All four modules work end to end at their core: import, check, post and report. Of 58 plan items, **48 are built, 9 are partial and 1 is not started**. Version 0.3.0 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.
+All four modules work end to end at their core: import, check, post and report. Of 58 plan items, **53 are built, 5 are partial and 0 are not started**. Version 0.4.0 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.
 
-Two facts limit what 0.3.0 proves:
+Two facts limit what 0.4.0 proves:
 
 - Posting was tested against a stand-in Tally server, not a real TallyPrime company.
 - The Windows .exe was built and checked here but not run on Windows. Your test is the first run.
@@ -15,14 +15,14 @@ Two facts limit what 0.3.0 proves:
 
 | Area | Built | Partial | Not started |
 |---|---:|---:|---:|
-| Platform and security | 8 | 4 | 1 |
+| Platform and security | 10 | 3 | 0 |
 | M1 · Import JSON and registers to Tally | 11 | 1 | 0 |
 | M2 · GSTR-2B reconciliation | 5 | 0 | 0 |
 | M3 · GSTR-1 and GSTR-3B working papers | 7 | 0 | 0 |
-| M4 · Bank statement analyser | 7 | 2 | 0 |
-| Self-learning and AI | 5 | 1 | 0 |
+| M4 · Bank statement analyser | 9 | 0 | 0 |
+| Self-learning and AI | 6 | 0 | 0 |
 | Reports, help and tests | 5 | 1 | 0 |
-| **Total** | **48** | **9** | **1** |
+| **Total** | **53** | **5** | **0** |
 
 ## 3. Item status
 
@@ -30,17 +30,17 @@ Two facts limit what 0.3.0 proves:
 
 | Item | Status | Note |
 |---|---|---|
-| Single Windows .exe in Rust, runs offline | Built | 8.1 MB; imports only Windows system DLLs |
+| Single Windows .exe in Rust, runs offline | Built | About 30 MB with the OCR models built in |
 | Local server: 127.0.0.1, session token, Host and Origin checks, CSP, single instance | Built |  |
 | Workspace file .vfw (SQLite, one per client and FY) | Built |  |
 | Hash-chained audit trail with Verify chain | Built | Tamper test detects the changed entry |
-| Desktop shell: Tauri 2 window | Partial | Edge app window; Tauri not started |
-| Workspace encryption (SQLCipher) | Not started | Needs a vendored OpenSSL build for MinGW |
-| Roles, maker-checker sign-off, period lock | Partial | S5: reviewer must differ from preparer; lock blocks posting. Roles are by name, not by login |
+| Desktop shell: Tauri 2 window | Built | New in 0.4.0: WebView2 window, no console; falls back to Edge if WebView2 is missing |
+| Workspace encryption (SQLCipher) | Built | New in 0.4.0: AES-256; key in Credential Manager; recovery key in S5; older files encrypted on open |
+| Roles, maker-checker sign-off, period lock | Partial | S5: reviewer must differ from preparer; lock blocks posting. Roles by Windows login deferred by decision |
 | API keys in Windows Credential Manager | Built | New in 0.3.0; also Zoho secret and refresh token |
-| Installer, code signing, updater | Partial | Per-user NSIS installer built; no code signing or updater |
+| Installer, code signing, updater | Partial | Per-user NSIS installer with the Tauri exe; signing needs the firm's certificate; updater after a release host is chosen |
 | Snapshot backup before each posting batch | Built | New in 0.3.0; keeps 30; restore as a copy |
-| Folder watcher for client files | Partial | Inbox folder with Scan now; no background watcher |
+| Folder watcher for client files | Partial | Inbox folder with Scan now; automatic watching not built |
 | Custom formats .vfrules, .vfwp, .vfq | Built | New in 0.3.0; SHA-256 checks on .vfrules and .vfwp |
 | SBOM and licence gate in CI | Built | cargo-deny and CycloneDX SBOM; CI workflow in .github |
 
@@ -59,7 +59,7 @@ Two facts limit what 0.3.0 proves:
 | Read-back of each voucher from Tally after posting | Built | New in 0.3.0; also resolves unknown results |
 | Zoho Books journal file export | Built |  |
 | Zoho Books API (OAuth, .in region) | Built | New in 0.3.0; tested on a stand-in, not a live Zoho org |
-| Proof against a real TallyPrime company | Partial | Golden XML and proof kit in docs/08; your import is the proof |
+| Proof against a real TallyPrime company | Partial | Your live test with client data; kit in docs/08 |
 
 ### M2 · GSTR-2B reconciliation
 
@@ -91,8 +91,8 @@ Two facts limit what 0.3.0 proves:
 | Balance continuity, swapped-column detection, repeated rows across imports | Built |  |
 | Opening and closing balances; R10 Receipts & Payments with bank reconciliation | Built |  |
 | Classification: rule, memory, library, Suspense; B2 groups | Built |  |
-| PDF statements, password-protected PDFs, OCR | Partial | Text and password PDFs read; scanned PDFs need OCR, not built |
-| Bank presets; UTR and VPA as separate fields | Partial | Mode, UTR and UPI ID fields built; no per-bank presets |
+| PDF statements, password-protected PDFs, OCR | Built | New in 0.4.0: ocrs engine on the PC for scanned PDFs, PNG and JPEG |
+| Bank presets; UTR and VPA as separate fields | Built | New in 0.4.0: B4 bank formats, also Amount + Dr/Cr and month-first dates |
 | Auditor flags | Built | 40A(3), 269ST, 269SS, round sums, Sunday, TDS thresholds; R14 |
 | Contra pairing across banks; BRS against the Tally bank book | Built | R14 and R15 |
 | Client query pack .vfq | Built | Export and reply import |
@@ -104,7 +104,7 @@ Two facts limit what 0.3.0 proves:
 | Corrections to proposals (3 or more, 80% agreement) to approval in L2 | Built |  |
 | L4 Learner health: coverage, replay test, precision per rule, conflicts | Built |  |
 | Rule library, opt-in per client | Built |  |
-| Similarity worker, extra features, rule ageing, split proposals | Partial | Similarity and ageing built; split proposals not built |
+| Similarity worker, extra features, rule ageing, split proposals | Built | New in 0.4.0: splits by ledger and cost centre, split rules, split proposals in L2 |
 | Model worker (cloud or local LLM, masked) | Built | New in 0.3.0; masked prompt, ledger allow-list, person confirms, every call logged |
 | AI governance controls shown in S4 | Built |  |
 
@@ -115,28 +115,27 @@ Two facts limit what 0.3.0 proves:
 | R1 to R15 on screen and in XLSX: Arial 14/12 pt, client, user, time, chain head | Built | R11 to R15 new in 0.3.0 |
 | H1 Help in ASD-STE100 wording; F1 per screen | Built | Topics for R11 to R15 and S5 added |
 | PDF summary of reports | Built | Export PDF on every report |
-| 37 unit, property and golden tests; clippy clean | Built |  |
-| API scenario and browser (Playwright) tests | Built | 68 API checks and a 36-screen walk, in tests/ |
-| Property tests, golden XML in a real Tally, frozen 1,000-line bank set | Partial | Property and frozen set built; golden XML not yet imported in a real Tally |
+| 41 unit, property and golden tests; clippy clean | Built |  |
+| API scenario and browser (Playwright) tests | Built | 84 API checks and a screen walk, in tests/ |
+| Property tests, golden XML in a real Tally, frozen 1,000-line bank set | Partial | Property and frozen set built; golden XML proved in your live Tally test |
 
-## 4. What changed in 0.3.0
+## 4. What changed in 0.4.0
 
-- GST: R11 GSTR-1 tables and upload JSON; R12 3B set-off (Rule 88A) and three-way tie; R13 ITC schedule (17(5), 180 days), carry-forward and vendor letters. GSTR-1 import reads all sections, amendments and GSTR-1A.
-- Bank: PDF statements (text and password); mode, UTR and UPI ID; auditor flags; contra pairing; bank book from Tally and R15 BRS.
-- Tally: party masters with GST details; read-back verification; golden XML tests.
-- Zoho Books API (OAuth) with file fallback.
-- Learner: similar-row suggestions, rule ageing, masked AI suggestions that a person must confirm.
-- Control: S5 sign-off by a second person, period lock, snapshot backups, .vfwp working papers, .vfrules and .vfq files, inbox folder, PDF on every report.
-- Supply chain: keys in Windows Credential Manager, cargo-deny, SBOM, CI workflow, per-user installer.
+- Tauri 2 desktop window (WebView2); no console window; Edge fallback.
+- SQLCipher encryption of every workspace and backup; key in Windows Credential Manager; recovery key in S5; bring a workspace from another PC in C1; plain files from 0.3.0 encrypted on first open.
+- OCR of scanned bank statements (PDF, PNG, JPEG) on the PC with the open-source ocrs engine.
+- B4 bank formats: define the columns of any bank, including Amount with Dr/Cr and month-first dates.
+- Split entries: one bank row across ledgers and cost centres (divisions); split rules; split proposals in L2; R4 and R10 show split ledgers.
+
+0.3.0 added the GST papers R11 to R13, bank flags and BRS (R14, R15), Tally read-back and party masters, the Zoho API, AI suggestions and S5 sign-off.
 
 ## 5. Next releases
 
 | Version | Focus | Scope |
 |---|---|---|
-| 0.3.x | Your Windows test | Run the full app on Windows. Import the golden XML into a TallyPrime test company (docs/08). Fix what your Notepad feedback lists. |
-| 0.4 | Remaining partials | OCR for scanned PDFs; per-bank presets; split proposals; background folder watcher. |
-| 0.5 | Hardening | SQLCipher; roles by Windows login; code signing and updater; Tauri shell. |
-| 1.0 | Release | All plan items closed; reviewer sign-off on two anonymised client periods. |
+| 0.4.x | Your live test | Run the Tauri build on Windows with live data and a TallyPrime company. Keep the recovery key. Fix what your Notepad feedback lists. |
+| 0.5 | Release hygiene | Code signing with the firm's certificate; updater once a release host is chosen; automatic inbox watching if wanted. |
+| 1.0 | Release | Roles by Windows login; reviewer sign-off on two anonymised client periods. |
 
 The order puts proof against real Tally first, because every module posts through it. No week estimates are given here; they follow the Tally proof in 0.3.
 
