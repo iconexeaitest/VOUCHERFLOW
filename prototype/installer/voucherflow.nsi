@@ -1,6 +1,6 @@
-; VoucherFlow per-user installer (no admin rights). Build: makensis -DVER=0.4.0 installer/voucherflow.nsi
+; VoucherFlow per-user installer (no admin rights). Build: makensis -DVER=0.5.0-beta.1 -DPVER=0.5.0 installer/voucherflow.nsi
 !ifndef VER
-  !define VER "0.4.0"
+  !define VER "0.5.0-beta.1"
 !endif
 Unicode true
 Name "VoucherFlow ${VER}"
@@ -10,7 +10,10 @@ InstallDir "$LOCALAPPDATA\Programs\VoucherFlow"
 SetCompressor /SOLID lzma
 Icon "..\icons\icon.ico"
 UninstallIcon "..\icons\icon.ico"
-VIProductVersion "${VER}.0"
+!ifndef PVER
+  !define PVER "0.5.0"
+!endif
+VIProductVersion "${PVER}.1"
 VIAddVersionKey "ProductName" "VoucherFlow"
 VIAddVersionKey "FileVersion" "${VER}"
 VIAddVersionKey "LegalCopyright" "MIT licence"

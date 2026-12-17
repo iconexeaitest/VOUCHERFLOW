@@ -522,7 +522,10 @@ pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String
         }
         ("POST", "/api/zoho/test") => {
             let z = ai::zoho_connect(app.c()?)?;
-            app.audit("zoho.test", &format!("signed in; {} accounts read", z.accounts()))?;
+            let (names, types) = z.chart();
+            db::meta_set(app.c()?, "zoho_accounts", &json!({"ts": db::now(), "names": names, "types": types}).to_string()).map_err(es)?;
+            db::meta_set(app.c()?, "books", "zoho").map_err(es)?;
+            app.audit("zoho.test", &format!("signed in; {} accounts read; suggestions now use Zoho account types", z.accounts()))?;
             ok(json!({"accounts": z.accounts()}))
         }
         // Tally

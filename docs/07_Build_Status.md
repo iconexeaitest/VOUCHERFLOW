@@ -1,12 +1,12 @@
-# 07 · Build status at version 0.4.0
+# 07 · Build status at version 0.5.0 beta 1
 
-Status date: 16-12-2026. Branch `claude/stoic-sagan-4bo00z`. Measured against the v1.0 plan in [01](01_Evaluation_and_Build_Plan.md), with the v2 items in [05](05_Tally_Integration_v2.md) and [06](06_Internal_Agent_Framework.md).
+Status date: 17-12-2026. Branch `claude/stoic-sagan-4bo00z`. Measured against the v1.0 plan in [01](01_Evaluation_and_Build_Plan.md), with the v2 items in [05](05_Tally_Integration_v2.md) and [06](06_Internal_Agent_Framework.md).
 
 ## 1. Answer first
 
-All four modules work end to end at their core: import, check, post and report. Of 59 plan items, **54 are built, 5 are partial and 0 are not started**. Version 0.4.0 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.
+All four modules work end to end at their core: import, check, post and report. Of 65 plan items, **60 are built, 5 are partial and 0 are not started**. Version 0.5.0 beta 1 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.
 
-Two facts limit what 0.4.0 proves:
+Two facts limit what 0.5.0 beta 1 proves:
 
 - Posting was tested against a stand-in Tally server, not a real TallyPrime company.
 - The Windows .exe was built and checked here but not run on Windows. Your test is the first run.
@@ -16,13 +16,13 @@ Two facts limit what 0.4.0 proves:
 | Area | Built | Partial | Not started |
 |---|---:|---:|---:|
 | Platform and security | 10 | 3 | 0 |
-| M1 · Import JSON and registers to Tally | 12 | 1 | 0 |
+| M1 · Import JSON and registers to Tally | 15 | 1 | 0 |
 | M2 · GSTR-2B reconciliation | 5 | 0 | 0 |
 | M3 · GSTR-1 and GSTR-3B working papers | 7 | 0 | 0 |
 | M4 · Bank statement analyser | 9 | 0 | 0 |
-| Self-learning and AI | 6 | 0 | 0 |
+| Self-learning and AI | 9 | 0 | 0 |
 | Reports, help and tests | 5 | 1 | 0 |
-| **Total** | **54** | **5** | **0** |
+| **Total** | **60** | **5** | **0** |
 
 ## 3. Item status
 
@@ -59,7 +59,10 @@ Two facts limit what 0.4.0 proves:
 | Party masters with GSTIN, state and bill-wise details | Built | New in 0.3.0; outbox XML when Tally is offline |
 | Read-back of each voucher from Tally after posting | Built | New in 0.3.0; also resolves unknown results |
 | Zoho Books journal file export | Built |  |
-| Zoho Books API (OAuth, .in region) | Built | New in 0.3.0; tested on a stand-in, not a live Zoho org |
+| Zoho Books API (OAuth, .in region) | Built | New in 0.3.0; 0.5.0 posts party lines to receivables or payables with the contact; tested on a stand-in, not a live Zoho org |
+| Rate-wise bulk ledger map for sales and purchases, with rate-wise tax ledgers | Built | New in 0.5.0: P5; local, inter-state and export; one line per rate on a two-rate invoice; firm templates |
+| Masters before entries: missing ledgers created first in Tally (with GST details) and in Zoho (accounts and contacts) | Built | New in 0.5.0; group from C3, party, role, bank or the chart library, else the voucher is blocked |
+| XML import file when Tally does not answer; Tally ledger list read from an exported XML | Built | New in 0.5.0: masters first in the file; Save XML file in the result; C3 import |
 | Proof against a real TallyPrime company | Partial | Your live test with client data; kit in docs/08 |
 
 ### M2 · GSTR-2B reconciliation
@@ -105,6 +108,9 @@ Two facts limit what 0.4.0 proves:
 | Corrections to proposals (3 or more, 80% agreement) to approval in L2 | Built |  |
 | L4 Learner health: coverage, replay test, precision per rule, conflicts | Built |  |
 | Rule library, opt-in per client | Built |  |
+| Bulk rule proposals for Suspense groups; bulk approve, rule, global rule or reject | Built | New in 0.5.0: L2; nearest classified row or chart-library keyword; preview of rows covered |
+| Global and client-specific rules | Built | New in 0.5.0: L5; encrypted firm store; off per client until switched on; client rules and memory first; per-client opt-out, share and adopt |
+| Ledger suggestions from learning, the books and a chart library | Built | New in 0.5.0: about 400 standard ledgers with Tally group and Zoho account type; suggestion test in L4 |
 | Similarity worker, extra features, rule ageing, split proposals | Built | New in 0.4.0: splits by ledger and cost centre, split rules, split proposals in L2 |
 | Model worker (cloud or local LLM, masked) | Built | New in 0.3.0; masked prompt, ledger allow-list, person confirms, every call logged |
 | AI governance controls shown in S4 | Built |  |
@@ -116,11 +122,19 @@ Two facts limit what 0.4.0 proves:
 | R1 to R15 on screen and in XLSX: Arial 14/12 pt, client, user, time, chain head | Built | R11 to R15 new in 0.3.0 |
 | H1 Help in ASD-STE100 wording; F1 per screen | Built | Topics for R11 to R15 and S5 added |
 | PDF summary of reports | Built | Export PDF on every report |
-| 41 unit, property and golden tests; clippy clean | Built |  |
-| API scenario and browser (Playwright) tests | Built | 84 API checks and a screen walk, in tests/ |
+| 52 unit, property and golden tests; clippy clean | Built |  |
+| API scenario and browser (Playwright) tests | Built | 130 API checks and a 39-screen walk, in tests/ |
 | Property tests, golden XML in a real Tally, frozen 1,000-line bank set | Partial | Property and frozen set built; golden XML proved in your live Tally test |
 
-## 4. What changed in 0.4.0
+## 4. What changed in 0.5.0 beta 1
+
+- L2: bulk proposals for every Suspense group, from the nearest classified row or the chart library; bulk decisions.
+- L5: global rules in an encrypted firm store, opt-in per client, with per-client opt-out; L1 shares a client rule with the firm.
+- Ledger suggestions in every ledger box: learning first, then the books, then about 400 standard ledgers with Tally group and Zoho account type. L4 scores the suggester.
+- P5: rate-wise ledger map for sales and purchases, with rate-wise tax ledgers and firm templates.
+- Masters before entries in Tally and Zoho; XML import file with masters first when Tally does not answer; Tally ledger list from an XML export.
+
+## 4a. What changed in 0.4.0
 
 - Tauri 2 desktop window (WebView2); no console window; Edge fallback.
 - SQLCipher encryption of every workspace and backup; key in Windows Credential Manager; recovery key in S5; bring a workspace from another PC in C1; plain files from 0.3.0 encrypted on first open.
@@ -134,8 +148,8 @@ Two facts limit what 0.4.0 proves:
 
 | Version | Focus | Scope |
 |---|---|---|
-| 0.4.x | Your live test | Run the Tauri build on Windows with live data and a TallyPrime company. Keep the recovery key. First live walk of the automated portal session (edit portal_recipe.json if a page differs). Fix what your Notepad feedback lists. |
-| 0.5 | Release hygiene | Code signing with the firm's certificate; updater once a release host is chosen; automatic inbox watching if wanted. |
+| 0.5.0 beta 1 | Your live test | Run the beta on Windows with live data and a TallyPrime company. Keep the recovery key. Check the masters it creates (groups, GST duty heads) and the rate-wise vouchers in the Day Book. First live walk of the automated portal session. Note what to fix. |
+| 0.5.0 | Release hygiene | Code signing with the firm's certificate; updater once a release host is chosen; automatic inbox watching if wanted. |
 | 1.0 | Release | Roles by Windows login; reviewer sign-off on two anonymised client periods. |
 
 The order puts proof against real Tally first, because every module posts through it. No week estimates are given here; they follow the Tally proof in 0.3.

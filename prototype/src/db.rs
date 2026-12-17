@@ -65,6 +65,12 @@ CREATE VIEW IF NOT EXISTS bank_lines AS
   UNION ALL
   SELECT b.id, b.account, b.txn_date, x.ledger, b.vtype, CASE WHEN b.debit>0 THEN x.amount ELSE 0 END, CASE WHEN b.credit>0 THEN x.amount ELSE 0 END, b.basis, COALESCE(x.cc,'')
    FROM bank b JOIN bank_split x ON x.bank_id=b.id;
+CREATE TABLE IF NOT EXISTS ledger_map(
+  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, rate TEXT NOT NULL, supply TEXT NOT NULL, ledger TEXT NOT NULL,
+  led_igst TEXT, led_cgst TEXT, led_sgst TEXT, led_cess TEXT, updated TEXT, UNIQUE(kind, rate, supply));
+CREATE TABLE IF NOT EXISTS ledger_group(
+  name TEXT PRIMARY KEY COLLATE NOCASE, tally_group TEXT, zoho_type TEXT, source TEXT, updated TEXT);
+CREATE TABLE IF NOT EXISTS grule_off(grule_id INTEGER PRIMARY KEY, ts TEXT, actor TEXT);
 CREATE TABLE IF NOT EXISTS tally_book(
   id INTEGER PRIMARY KEY, pulled TEXT NOT NULL, account TEXT NOT NULL, vdate TEXT, vno TEXT, vtype TEXT, reference TEXT, narr TEXT, amount INTEGER);
 "#;
@@ -87,6 +93,9 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("bank", "aflag", "TEXT"),
     ("bank", "pair_id", "INTEGER"),
     ("rule", "note", "TEXT"),
+    ("doc", "ledmap", "TEXT"),
+    ("proposal", "origin", "TEXT DEFAULT 'learned'"),
+    ("proposal", "basis", "TEXT"),
 ];
 
 // ------------------------------------------------------------------ encryption (SQLCipher)
@@ -272,6 +281,9 @@ pub const META_DEFAULTS: &[(&str, &str)] = &[
     ("zoho_client_id", ""),
     ("zoho_api_base", ""),
     ("zoho_accounts_base", ""),
+    ("books", "tally"),
+    ("global_rules", "off"),
+    ("auto_masters", "on"),
 ];
 
 pub fn ensure_meta(c: &Connection) -> rusqlite::Result<()> {

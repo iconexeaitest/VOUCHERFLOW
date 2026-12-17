@@ -153,7 +153,7 @@ pub fn pair_contra(c: &Connection, actor: &str) -> Result<Vec<Value>, String> {
     Ok(out)
 }
 
-fn tokens(narr: &str) -> HashSet<String> {
+pub fn tokens(narr: &str) -> HashSet<String> {
     clean(narr).split(' ').filter(|w| w.len() >= 3 && w.chars().filter(|c| c.is_ascii_digit()).count() * 2 < w.len()).map(|w| w.to_string()).collect()
 }
 

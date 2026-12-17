@@ -1,9 +1,11 @@
 """Stand-in for an AI provider (Anthropic Messages and OpenAI-compatible chat) and for Zoho Books
-(OAuth token, chart of accounts, journals), for contract tests only. Usage: python3 fakeservices.py PORT
+(OAuth token, chart of accounts, account and contact creation, journals), for contract tests only. Usage: python3 fakeservices.py PORT
 Refuses any AI prompt that still holds a GSTIN, phone number or account number: masking must run first."""
 import http.server, json, re, sys, urllib.parse
 JOURNALS = []
-ACCOUNTS = ["HDFC Bank CA 4471", "Bank Charges", "Bank Interest", "Electricity Charges", "Rent", "Salaries Payable", "GST Payable", "TDS Payable", "PF Payable", "Cash", "Power & Fuel", "Sundry Debtors", "Insurance"]
+ACCOUNTS = [[a, "expense"] for a in ["HDFC Bank CA 4471", "Bank Charges", "Bank Interest", "Electricity Charges", "Rent", "Salaries Payable", "GST Payable", "TDS Payable", "PF Payable", "Cash", "Power & Fuel", "Sundry Debtors", "Insurance"]]
+ACCOUNTS += [["Accounts Receivable", "accounts_receivable"], ["Accounts Payable", "accounts_payable"]]
+CONTACTS = []
 UNMASKED = re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b|\b[6-9]\d{9}\b|\b\d{11,18}\b")
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -32,6 +34,17 @@ class H(http.server.BaseHTTPRequestHandler):
             f = urllib.parse.parse_qs(body)
             ok = f.get("refresh_token") == ["rt-test"] and f.get("client_secret") == ["cs-test"] and f.get("grant_type") == ["refresh_token"]
             return self.send(200, {"access_token": "tok-123"} if ok else {"error": "invalid_code"})
+        if p == "/books/v3/chartofaccounts":
+            j = json.loads(body)
+            if any(a[0].upper() == j["account_name"].upper() for a in ACCOUNTS): return self.send(400, {"code": 11002, "message": "account exists"})
+            if not j.get("account_type"): return self.send(400, {"code": 4, "message": "account_type missing"})
+            ACCOUNTS.append([j["account_name"], j["account_type"]])
+            return self.send(201, {"code": 0, "chart_of_account": {"account_id": "A%d" % (len(ACCOUNTS) - 1), "account_name": j["account_name"], "account_type": j["account_type"]}})
+        if p == "/books/v3/contacts":
+            j = json.loads(body)
+            if j.get("gst_treatment") == "business_gst" and not j.get("gst_no"): return self.send(400, {"code": 4, "message": "gst_no missing"})
+            CONTACTS.append(j)
+            return self.send(201, {"code": 0, "contact": {"contact_id": "C%d" % len(CONTACTS), "contact_name": j["contact_name"]}})
         if p == "/books/v3/journals":
             if self.headers.get("Authorization") != "Zoho-oauthtoken tok-123": return self.send(401, {"code": 57, "message": "not authorised"})
             j = json.loads(body)
@@ -44,7 +57,12 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         if u.path == "/books/v3/chartofaccounts":
-            return self.send(200, {"code": 0, "chartofaccounts": [{"account_id": "A%d" % k, "account_name": a} for k, a in enumerate(ACCOUNTS)], "page_context": {"has_more_page": False}})
+            return self.send(200, {"code": 0, "chartofaccounts": [{"account_id": "A%d" % k, "account_name": a[0], "account_type": a[1]} for k, a in enumerate(ACCOUNTS)], "page_context": {"has_more_page": False}})
+        if u.path == "/books/v3/contacts":
+            name = urllib.parse.parse_qs(u.query).get("contact_name", [""])[0]
+            return self.send(200, {"code": 0, "contacts": [{"contact_id": "C%d" % (k + 1), "contact_name": c["contact_name"]} for k, c in enumerate(CONTACTS) if c["contact_name"] == name]})
+        if u.path == "/contacts":
+            return self.send(200, CONTACTS)
         if u.path == "/journals":
             return self.send(200, JOURNALS)
         self.send(404, {"error": u.path})

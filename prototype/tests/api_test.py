@@ -200,7 +200,7 @@ def run(data):
     call("/api/settings", {"zoho_org": "6000001", "zoho_client_id": "cid", "zoho_api_base": f"http://127.0.0.1:{SVC}/books/v3", "zoho_accounts_base": f"http://127.0.0.1:{SVC}"})
     call("/api/zoho/secrets", {"client_secret": "cs-test", "refresh_token": "rt-test"})
     zt = call("/api/zoho/test", {})
-    check(zt.get("accounts") == 13, "Zoho sign-in and chart of accounts", zt)
+    check(zt.get("accounts") == 15, "Zoho sign-in and chart of accounts", zt)
     zids = [r["id"] for r in call("/api/bank?account=" + urllib.parse.quote(acct))["rows"] if r["ledger"] not in ("Suspense",) and r["status"] in ("imported",) and r["account"] == acct and not (r["basis"] or "").startswith(("AI", "Similar"))][:4]
     zp = call("/api/post", {"table": "bank", "ids": zids, "target": "zoho"})
     js = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{SVC}/journals").read())
@@ -295,6 +295,7 @@ def run(data):
     con = sqlcipher3.connect(wsp); con.execute(f"PRAGMA key = \"x'{key}'\""); con.execute("UPDATE audit SET detail=detail||' x' WHERE id=5"); con.commit(); con.close()
     v = call("/api/audit/verify")
     check(not v.get("ok") and v.get("broken_at") == 5, "tampering with the audit trail is detected", v)
+    run_v5(data)
 
 def portal_checks(data):
     """Data route: manual by default; the office switch gates the automated portal session."""
@@ -341,6 +342,140 @@ def portal_checks(data):
     x = call("/api/portal/start", {"user": "u", "password": "p", "months": ["2026-04"], "returns": ["GSTR2B"]})
     check("off for this office" in x.get("error", ""), "portal session refused once the office switch is off", x)
     call("/api/route/client", {"route": "manual"})
+
+def gstin_with_check(first14):
+    """Completes a GSTIN with its check character (base-36 weighted sum), for test data only."""
+    cs = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"; total = 0
+    for k, ch in enumerate(first14):
+        v = cs.index(ch) * (2 if k % 2 else 1); total += v // 36 + v % 36
+    return first14 + cs[(36 - total % 36) % 36]
+
+def run_v5(data):
+    """0.5: rate-wise ledger map, masters before entries, XML fallback, Tally masters import, global rules,
+    bulk proposals, ledger suggestions and the Zoho masters step. Runs in a new client workspace."""
+    me = gstin_with_check("33AAAFT4321K1Z")
+    w = call("/api/client/create", {"name": "Tamira Rate Map Traders", "gstin": me, "fy": "2026-27"})
+    check("file" in w, "0.5 test client created", w)
+    call("/api/settings", {"tally_port": str(TALLY)})
+    reg = ("Invoice No,Invoice Date,Customer Name,GSTIN/UIN,Place of Supply,Rate,Taxable Value,IGST,CGST,SGST,Invoice Value,Doc Type\n"
+           "TRM/01,02/04/2026,Gokul Textiles,33AAGFG1102N1ZR,33,18,100000.00,0.00,9000.00,9000.00,118000.00,Invoice\n"
+           "TRM/02,03/04/2026,Nilgiri Knit Fabrics,33AAFCT6210L1ZE,33,5,40000.00,0.00,1000.00,1000.00,42000.00,Invoice\n"
+           "TRM/02,03/04/2026,Nilgiri Knit Fabrics,33AAFCT6210L1ZE,33,18,10000.00,0.00,900.00,900.00,11800.00,Invoice\n"
+           "TRM/03,04/04/2026,Bengaluru Fabrix,29AAKCB9901J1Z8,29,12,50000.00,6000.00,0.00,0.00,56000.00,Invoice\n"
+           "TRM/04,05/04/2026,Cash Customer Kovai,,33,0,25000.00,0.00,0.00,0.00,25000.00,Invoice\n").encode()
+    im = imp("sales_trm.csv", reg, kind="sales")
+    docs = call("/api/docs?kind=sales")
+    check(len(docs) == 4 and any("+" in (d.get("rate") or "") for d in docs), "register with a two-rate invoice read as 4 documents", (im, [d.get("rate") for d in docs]))
+    m = call("/api/map?kind=sales")
+    keys = {(r["rate"], r["supply"]) for r in m.get("rows", [])}
+    check({("18", "Intra"), ("5", "Intra"), ("12", "Inter"), ("0", "Intra")} <= keys, "P5 finds every rate and supply combination", keys)
+    s18 = next((r["suggest"] for r in m.get("rows", []) if r["rate"] == "18"), {})
+    check(s18.get("ledger") == "Sales Local 18%" and s18.get("led_cgst") == "Output CGST 9%" and s18.get("led_sgst") == "Output SGST 9%", "P5 suggests rate-wise sales and output tax ledgers", s18)
+    sv = call("/api/map/save", {"kind": "sales", "rows": [r["suggest"] for r in m["rows"]]})
+    ap = call("/api/map/apply", {"kind": "sales"})
+    check(sv.get("saved") == len(m["rows"]) and ap.get("mapped") == 4, "map saved and applied to every open sales document", (sv, ap))
+    two = next(d for d in call("/api/docs?kind=sales") if "+" in (d.get("rate") or ""))
+    ck = call("/api/check", {"table": "doc", "id": two["id"]})
+    led = {l["ledger"]: l["dr"] for l in ck.get("legs", [])}
+    check({"Sales Local 5%", "Sales Local 18%", "Output CGST 2.5%", "Output CGST 9%", "Output SGST 2.5%"} <= set(led) and sum(led.values()) == 0 and led.get("Sales Local 5%") == -4000000,
+          "two-rate invoice builds one line per rate with rate-wise tax ledgers", (ck.get("errors"), led))
+    plan = call("/api/masters/plan")
+    check(plan.get("list_size") == 0 and any(r["name"] == "Sales Local 18%" and r["group"] == "Sales Accounts" for r in plan.get("rows", [])), "masters plan gives groups before any ledger list", plan.get("list_size"))
+    open(os.path.join(WORK, "tally_log.txt"), "a").write("== v5 ==\n")
+    r = call("/api/post", {"table": "doc", "ids": [d["id"] for d in docs], "target": "tally"})
+    ms = {x["name"]: x for x in r.get("masters", [])}
+    check(r.get("summary", {}).get("posted") == 4, "rate-mapped sales posted to Tally", (r.get("summary"), [x["message"] for x in r.get("results", [])]))
+    check(ms.get("Sales Local 5%", {}).get("status") == "created" and ms.get("Output IGST 12%", {}).get("group") == "Duties & Taxes" and ms.get("Nilgiri Knit Fabrics", {}).get("group") == "Sundry Debtors" and "Gokul Textiles" not in ms,
+          "missing masters created first: rate ledgers, tax ledgers, new party; existing ledgers left alone", ms)
+    log = open(os.path.join(WORK, "tally_log.txt")).read().split("== v5 ==")[-1]
+    check(0 <= log.find('<LEDGER NAME="Output CGST 9%"') < log.find("TRM/01") and "<GSTDUTYHEAD>Central Tax</GSTDUTYHEAD>" in log, "masters sent before the first voucher, with GST duty head")
+    # a ledger with no known group blocks its voucher until a person sets the group
+    pur = ("Supplier GSTIN,Supplier Name,Bill No,Bill Date,Rate,Taxable Value,IGST,CGST,SGST,Cess,Invoice Value,Ledger\n"
+           "33AAACT5521E1ZU,Annur Yarn Agency,AY/77,06/04/2026,18,20000.00,0.00,1800.00,1800.00,0.00,23600.00,Zqx Qwv 77\n"
+           "33AACCK2210M1ZW,Bharani Cones,BC/12,07/04/2026,18,10000.00,0.00,900.00,900.00,0.00,11800.00,Purchase Local 18%\n").encode()
+    imp("purch_trm.csv", pur, kind="purchase")
+    pd = {d["party"]: d["id"] for d in call("/api/docs?kind=purchase")}
+    b1 = call("/api/post", {"table": "doc", "ids": [pd["Annur Yarn Agency"]], "target": "tally"})
+    check(b1.get("summary", {}).get("blocked") == 1 and "No group known for ledger 'Zqx Qwv 77'" in b1["results"][0]["message"], "ledger with no known group blocks the voucher", b1.get("results"))
+    call("/api/masters/group", {"name": "Zqx Qwv 77", "tally_group": "Purchase Accounts"})
+    bad = call("/api/masters/group", {"name": "Zqx Qwv 77", "tally_group": "Not A Group"})
+    b2 = call("/api/post", {"table": "doc", "ids": [pd["Annur Yarn Agency"]], "target": "tally"})
+    mz = {x["name"]: x for x in b2.get("masters", [])}
+    check("error" in bad and b2.get("summary", {}).get("posted") == 1 and mz.get("Zqx Qwv 77", {}).get("basis") == "group set in C3", "group set by a person is used for the master; a wrong group name is refused", (bad, b2.get("summary"), mz))
+    # Tally not reachable: one import file with the masters first
+    call("/api/settings", {"tally_port": "19998"})
+    x = call("/api/post", {"table": "doc", "ids": [pd["Bharani Cones"]], "target": "tally"})
+    call("/api/settings", {"tally_port": str(TALLY)})
+    mx = {m_["name"]: m_ for m_ in x.get("masters", [])}
+    check(x.get("summary", {}).get("exported") == 1 and x.get("tally_down") and (x.get("file") or "").endswith(".xml") and mx.get("Purchase Local 18%", {}).get("status") == "in file", "Tally offline: XML written with the missing masters", (x.get("summary"), x.get("file"), mx))
+    fb = call(f"/api/outbox/file?name={urllib.parse.quote(x.get('file') or 'none.xml')}", get_bytes=True)
+    txt = fb.decode("utf-8", "replace") if isinstance(fb, bytes) else ""
+    check(0 <= txt.find('<LEDGER NAME="Purchase Local 18%"') < txt.find("<VOUCHER") and txt.find('<LEDGER NAME="Bharani Cones"') >= 0, "downloaded XML holds masters before the voucher")
+    check("error" in call("/api/outbox/file?name=..%2Fsecrets.xml"), "outbox download refuses a path outside the outbox")
+    mxml = ('<ENVELOPE><BODY><DATA><TALLYMESSAGE><LEDGER NAME="Sales Local 18%" RESERVEDNAME=""><PARENT>Sales Accounts</PARENT></LEDGER>'
+            '<LEDGER NAME="Staff Welfare"><PARENT>Indirect Expenses</PARENT></LEDGER></TALLYMESSAGE></DATA></BODY></ENVELOPE>').encode("utf-16-le")
+    ix = call("/api/tally/import_masters?name=accounts.xml", raw_body=b"\xff\xfe" + mxml)
+    check(ix.get("n") == 2 and call("/api/state")["meta"]["tally_ledgers_n"] == 2, "Tally masters XML (UTF-16) imported into the ledger list", ix)
+    call("/api/tally/ledgers", {})
+    # global rules: opt-in per client, client rules first
+    bank = ("Date,Narration,Withdrawal,Deposit,Balance\n01/04/2026,EPFO CHALLAN 4471 APR,12000.00,,88000.00\n"
+            "02/04/2026,NEFT TANGEDCO EB BILL 0401,3000.00,,85000.00\n03/04/2026,NEFT TANGEDCO EB BILL 0402,3100.00,,81900.00\n"
+            "04/04/2026,NEFT TANGEDCO EB BILL 0403,2900.00,,79000.00\n05/04/2026,NEFT KAMATCHI TRANSPORT FREIGHT APR1,5000.00,,74000.00\n"
+            "06/04/2026,NEFT KAMATCHI TRANSPORT FREIGHT APR2,5200.00,,68800.00\n07/04/2026,NEFT KAMATCHI TRANSPORT FREIGHT APR3,4800.00,,64000.00\n").encode()
+    imp("trm_bank.csv", bank, kind="bank", account="Karur Bank CA 2207")
+    rowsb = lambda: {r["narr"]: r for r in call("/api/bank")["rows"]}
+    g = call("/api/global/rule/save", {"pattern": "EPFO", "ledger": "PF Payable", "vtype": "Payment", "direction": "Dr"})
+    gid = g.get("id")
+    check(gid and rowsb()["EPFO CHALLAN 4471 APR"]["basis"] == "Unmatched", "global rule does not act while the client has global rules off", g)
+    call("/api/settings", {"global_rules": "on"}); call("/api/bank/reclassify", {})
+    ep = rowsb()["EPFO CHALLAN 4471 APR"]
+    gl = call("/api/global/rules")
+    check(ep["basis"] == f"Global G{gid}" and ep["ledger"] == "PF Payable" and gl["rules"][0].get("hits") == 1, "global rule classifies once the client switches it on", (ep["basis"], gl["rules"][:1]))
+    call("/api/global/rule/client", {"id": gid, "off": True})
+    off_b = rowsb()["EPFO CHALLAN 4471 APR"]["basis"]
+    call("/api/global/rule/client", {"id": gid, "off": False})
+    call("/api/rule/save", {"pattern": "EPFO", "ledger": "Staff PF Contribution", "vtype": "Payment", "direction": "Dr", "priority": 100})
+    ep2 = rowsb()["EPFO CHALLAN 4471 APR"]
+    check(off_b == "Unmatched" and ep2["ledger"] == "Staff PF Contribution" and ep2["basis"].startswith("Rule"), "one global rule switched off for one client; a client rule wins over a global rule", (off_b, ep2["basis"]))
+    rid = next(r_["id"] for r_ in call("/api/rules")["rules"] if r_["pattern"] == "EPFO")
+    sh = call("/api/global/share", {"id": rid}); ad = call("/api/global/adopt", {"id": gid})
+    check(sh.get("id") == gid and sh.get("created") is False and any(r_["origin"] == "global" for r_ in call("/api/rules")["rules"]), "share finds the existing global rule; adopt copies it into the client", (sh, ad))
+    head16 = open(os.path.join(data, "firm.vfdb"), "rb").read(16)
+    check(head16 != b"SQLite format 3\x00" and "firm.rule" in json.dumps(sheets("R9")), "firm store is encrypted; firm changes are in the client's audit trail")
+    # bulk proposals for Suspense
+    kid = rowsb()["NEFT KAMATCHI TRANSPORT FREIGHT APR1"]["id"]
+    call("/api/bank/set", {"ids": [kid], "ledger": "Freight Outward", "vtype": "Payment"})
+    mn = call("/api/proposals/mine", {})
+    props = [p_ for p_ in call("/api/rules")["proposals"] if p_["status"] == "open"]
+    po = {p_["key"].split("|")[0]: p_ for p_ in props}
+    check(mn.get("made") == 2 and po.get("TANGEDCO EB BILL", {}).get("ledger") == "Electricity Charges" and po.get("TANGEDCO EB BILL", {}).get("suspense") == 3 and po.get("KAMATCHI TRANSPORT FREIGHT", {}).get("origin") == "mined",
+          "proposals found for Suspense groups from neighbours and the chart library, with a row preview", (mn, po))
+    bk = call("/api/proposals/bulk", {"ids": [p_["id"] for p_ in props], "action": "accept"})
+    after = rowsb()
+    check(bk.get("decided") == 2 and after["NEFT TANGEDCO EB BILL 0402"]["ledger"] == "Electricity Charges" and after["NEFT KAMATCHI TRANSPORT FREIGHT APR3"]["ledger"] == "Freight Outward", "bulk approval classifies every row of the groups", bk)
+    # ledger suggestions follow learning and the books
+    sg = call("/api/coa/suggest?q=" + urllib.parse.quote("NEFT TANGEDCO EB BILL 0499") + "&ctx=bank_dr")
+    so = call("/api/coa/suggest?q=" + urllib.parse.quote("output cgst 9") + "&ctx=sales")
+    hit = next((x_ for x_ in so if x_["name"] == "Output CGST 9%"), {})
+    check(sg and sg[0]["name"] == "Electricity Charges" and sg[0]["source"] == "learned memory" and hit.get("group") == "Duties & Taxes", "suggestions rank learned ledgers first and show the Tally group", (sg[:2], hit))
+    call("/api/settings", {"books": "zoho"})
+    hz = next((x_ for x_ in call("/api/coa/suggest?q=" + urllib.parse.quote("output cgst 9") + "&ctx=sales") if x_["name"] == "Output CGST 9%"), {})
+    call("/api/settings", {"books": "tally"})
+    lt = call("/api/learner/suggest_test")
+    check(hz.get("group") == "Output Tax" and lt.get("with_learning", {}).get("hit1", 0) >= 1, "Zoho books show Zoho account types; suggestion test scores learned rows", (hz, lt.get("with_learning", {}).get("hit1")))
+    lib = call("/api/coa/library")
+    check(lib.get("n", 0) >= 300 and len(call("/api/coa/groups?books=tally")["groups"]) == 28, "chart library with 28 Tally groups and 300+ standard ledgers", lib.get("n"))
+    # Zoho Books: accounts and contacts first, party legs through receivables
+    call("/api/settings", {"zoho_org": "6000001", "zoho_client_id": "cid", "zoho_api_base": f"http://127.0.0.1:{SVC}/books/v3", "zoho_accounts_base": f"http://127.0.0.1:{SVC}"})
+    zt = call("/api/zoho/test", {})
+    zp = call("/api/post", {"table": "doc", "ids": [d["id"] for d in docs], "target": "zoho"})
+    zm = {x_["name"]: x_ for x_ in zp.get("masters", [])}
+    js = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{SVC}/journals").read())
+    cts = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{SVC}/contacts").read())
+    check(zp.get("summary", {}).get("posted") == 4 and zm.get("Sales Local 18%", {}).get("zoho_type") == "income" and zm.get("Output CGST 9%", {}).get("zoho_type") == "output_tax",
+          "Zoho: missing accounts created with account types before journals", (zt, zp.get("summary"), [r_["message"] for r_ in zp.get("results", [])][:3], zm))
+    check(any(c_.get("gst_no") == "33AAGFG1102N1ZR" and c_.get("contact_type") == "customer" for c_ in cts) and any(l_.get("customer_id") for l_ in js[-1]["line_items"]), "Zoho: parties created as contacts; journal party line carries the contact", (cts[:2], js[-1] if js else None))
+    check(call("/api/state")["meta"]["books"] == "zoho", "a Zoho sign-in switches suggestions to Zoho account types")
 
 if __name__ == "__main__":
     main()

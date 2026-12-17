@@ -1001,7 +1001,7 @@ mod props {
         assert_eq!(r.rows.len(), 1000);
         assert!(r.balance_breaks.is_empty(), "{:?}", &r.balance_breaks[..r.balance_breaks.len().min(5)]);
         assert!(!r.looks_swapped);
-        let lib = r.rows.iter().filter(|x| crate::classify::resolve(&x.narr, x.debit > 0, &[], &[], true).basis == "Library").count();
+        let lib = r.rows.iter().filter(|x| crate::classify::resolve(&x.narr, x.debit > 0, &[], &[], &[], true).basis == "Library").count();
         let flagged = r.rows.iter().filter(|x| { let (m, _) = crate::bankx::mode_utr(&x.narr, &x.reference); !crate::bankx::flags(&x.date, &x.narr, x.debit, x.credit, &m).is_empty() }).count();
         assert_eq!((lib, flagged), (FROZEN_LIB, FROZEN_FLAGGED), "classifier or flags changed on the frozen set");
     }

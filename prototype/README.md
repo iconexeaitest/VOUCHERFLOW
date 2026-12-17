@@ -1,10 +1,10 @@
-# VoucherFlow 0.4.0
+# VoucherFlow 0.5.0 beta 1
 
-A working prototype of the auditor's posting desk for TallyPrime. It runs as one Windows program (`VoucherFlow.exe`, about 30 MB with the OCR models) in its own Tauri window, and keeps everything on the PC, encrypted.
+Beta 1 of the auditor's posting desk for TallyPrime and Zoho Books, for a test with live data. It runs as one Windows program (`VoucherFlow.exe`, about 30 MB with the OCR models) in its own Tauri window, and keeps everything on the PC, encrypted.
 
 ## Run it
 
-1. Run `VoucherFlow-0.4.0-setup.exe` (per-user install, no admin rights, Start-menu shortcut). Or unzip `VoucherFlow-0.4.0-win64.zip` and run the exe from any folder (portable).
+1. Run `VoucherFlow-0.5.0-beta.1-setup.exe` (per-user install, no admin rights, Start-menu shortcut). Or unzip `VoucherFlow-0.5.0-beta.1-win64.zip` and run the exe from any folder (portable).
 2. Double-click `VoucherFlow.exe`.
    - The app opens in its own window (Tauri, using the WebView2 runtime that is part of Windows 10 and 11). No console window opens.
    - If WebView2 is missing, the app opens in a Microsoft Edge app window or the default browser instead.
@@ -16,11 +16,23 @@ A working prototype of the auditor's posting desk for TallyPrime. It runs as one
 
 **Posting to TallyPrime.** Open the company in TallyPrime and turn on its HTTP server: F1 Help → Settings → Connectivity → Client/Server configuration, set TallyPrime to act as *Server* or *Both*, port 9000. Then use **S2 → Test connection** and **Fetch ledger list**.
 
+## New in 0.5.0 beta 1
+
+| Area | What it does | Where |
+|---|---|---|
+| Bulk rule proposals | Finds a proposal for every Suspense group, from the nearest classified row or the chart library. Approve, make rules, make global rules or reject many at once. Each proposal shows the rows it covers. | L2 |
+| Global and client rules | Firm-wide rules in an encrypted store. Off for a client until switched on. Client rules and memory come first. One global rule can be switched off for one client, copied into a client, or shared from a client. | L5, L1 |
+| Ledger suggestions | Every ledger box suggests names: this client's learning first, then the books (Tally list or Zoho chart), then a library of about 400 standard ledgers with Tally group and Zoho account type. The group shown follows the client's books. | Any ledger box; test in L4 |
+| Rate-wise ledger map | Maps sales and purchases by GST rate and supply (local, inter-state, export) to ledgers, with rate-wise tax ledgers such as Output CGST 9%. A two-rate invoice posts one line per rate. Firm templates. | P5 |
+| Masters before entries | Before posting, VoucherFlow creates every missing ledger: parties with GSTIN and state, sales, purchase and GST duty ledgers. In Zoho: accounts with their type, and parties as contacts. | C3, every posting |
+| XML when Tally does not answer | One import file with the masters first and the vouchers after. **Save XML file** in the result. The Tally ledger list can be read from an exported XML file. | Posting result, C3 |
+
 ## Where data lives
 
 | What | Where |
 |---|---|
 | One workspace per client and year | `%LOCALAPPDATA%\VoucherFlow\clients\*.vfw` (SQLite, encrypted with SQLCipher AES-256) |
+| Global rules and firm ledger-map templates (L5, P5) | `%LOCALAPPDATA%\VoucherFlow\firm.vfdb` (encrypted with the same key) |
 | Bank formats (B4) | `%LOCALAPPDATA%\VoucherFlow\bank_presets.json` |
 | XML and Zoho files written for import | `%LOCALAPPDATA%\VoucherFlow\outbox\<workspace>\` |
 | Files waiting to be imported | `%LOCALAPPDATA%\VoucherFlow\inbox\<workspace>\` (imported files move to `done\`) |

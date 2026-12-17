@@ -1,5 +1,6 @@
 //! Bank narration classifier. Resolution order: user override -> client rules -> memory (approved
-//! precedents from corrections) -> library rules (only if switched on for the client) -> Suspense.
+//! precedents from corrections) -> firm-wide global rules (only if switched on for the client) ->
+//! library rules (only if switched on for the client) -> Suspense. A client rule always wins over a global one.
 //! Keywords of 4 characters or fewer match on word boundaries only (ATM must not hit TREATMENT).
 
 use regex::Regex;
@@ -88,7 +89,7 @@ pub const LIBRARY: &[(&str, &str, &str, &str)] = &[
     ("INSURANCE|LIC", "Insurance", "Payment", "Dr"),
 ];
 
-pub fn resolve(narr: &str, debit: bool, rules: &[Rule], memory: &[(String, String, String, String, i64)], library_on: bool) -> Hit {
+pub fn resolve(narr: &str, debit: bool, rules: &[Rule], memory: &[(String, String, String, String, i64)], global: &[Rule], library_on: bool) -> Hit {
     let c = clean(narr);
     let mut sorted: Vec<&Rule> = rules.iter().collect();
     sorted.sort_by_key(|r| (r.priority, -(r.pattern.len() as i64)));
@@ -102,6 +103,13 @@ pub fn resolve(narr: &str, debit: bool, rules: &[Rule], memory: &[(String, Strin
         let dir = if debit { "Dr" } else { "Cr" };
         if let Some(m) = memory.iter().find(|m| m.0 == k && m.3 == dir) {
             return Hit { ledger: m.1.clone(), vtype: m.2.clone(), basis: format!("Memory {}×", m.4), rule_id: None };
+        }
+    }
+    let mut g: Vec<&Rule> = global.iter().collect();
+    g.sort_by_key(|r| (r.priority, -(r.pattern.len() as i64)));
+    for r in g {
+        if direction_ok(&r.direction, debit) && matches(&r.pattern, &c) {
+            return Hit { ledger: r.ledger.clone(), vtype: r.vtype.clone(), basis: format!("Global G{}", r.id), rule_id: None };
         }
     }
     if library_on {
@@ -136,13 +144,24 @@ mod tests {
     fn order() {
         let rules = vec![Rule { id: 7, pattern: "ACME".into(), ledger: "Acme Traders".into(), vtype: "Receipt".into(), direction: "Cr".into(), priority: 10 }];
         let mem = vec![("ACME TRADERS".to_string(), "Wrong".to_string(), "Receipt".to_string(), "Cr".to_string(), 3)];
-        let h = resolve("NEFT ACME TRADERS", false, &rules, &mem, true);
+        let h = resolve("NEFT ACME TRADERS", false, &rules, &mem, &[], true);
         assert_eq!(h.basis, "Rule 7");
-        let h = resolve("NEFT ACME TRADERS", true, &rules, &mem, true);
+        let h = resolve("NEFT ACME TRADERS", true, &rules, &mem, &[], true);
         assert_eq!(h.ledger, "Suspense", "direction must be respected");
-        let h = resolve("ATM WDL 0021", true, &[], &[], false);
+        let h = resolve("ATM WDL 0021", true, &[], &[], &[], false);
         assert_eq!(h.ledger, "Suspense", "library is off");
-        let h = resolve("ATM WDL 0021", true, &[], &[], true);
+        let h = resolve("ATM WDL 0021", true, &[], &[], &[], true);
         assert_eq!(h.vtype, "Contra");
+    }
+    #[test]
+    fn client_rule_and_memory_beat_global() {
+        let g = vec![Rule { id: 3, pattern: "ACME".into(), ledger: "Global Ledger".into(), vtype: "Receipt".into(), direction: "Any".into(), priority: 1 }];
+        let rules = vec![Rule { id: 7, pattern: "ACME".into(), ledger: "Client Ledger".into(), vtype: "Receipt".into(), direction: "Cr".into(), priority: 100 }];
+        assert_eq!(resolve("NEFT ACME TRADERS", false, &rules, &[], &g, true).ledger, "Client Ledger");
+        let mem = vec![("ACME TRADERS".to_string(), "Memory Ledger".to_string(), "Receipt".to_string(), "Cr".to_string(), 3)];
+        assert_eq!(resolve("NEFT ACME TRADERS", false, &[], &mem, &g, true).ledger, "Memory Ledger");
+        let h = resolve("NEFT ACME TRADERS", false, &[], &[], &g, true);
+        assert_eq!((h.ledger.as_str(), h.basis.as_str()), ("Global Ledger", "Global G3"));
+        assert_eq!(resolve("NEFT ACME TRADERS", false, &[], &[], &[], false).ledger, "Suspense");
     }
 }

@@ -6,7 +6,9 @@ An auditor's posting and reconciliation desk for TallyPrime and Zoho Books. Rust
 |---|---|
 | `prototype/` | Source, tests, installer script. See `prototype/README.md` to run and build. |
 | `docs/VoucherFlow_Guide.html` | Visual guide: workflow, mechanisms, help topics, build status. |
-| `docs/07_Build_Status.md` | Status at version 0.3.0 against the v1.0 plan. |
+| `docs/07_Build_Status.md` | Status at version 0.5.0 beta 1 against the v1.0 plan. |
+| `docs/09_Development_Handoff.md` | Handoff note: versions, layout, commands, open items, standing rules. |
+| `docs/10_Components_Rust_and_Python.md` | What each Rust module and each Python file does; what ships. |
 | `docs/08_Tally_Proof_Kit.md` | Steps to prove the voucher XML in a real TallyPrime company. |
 
 MIT licence.

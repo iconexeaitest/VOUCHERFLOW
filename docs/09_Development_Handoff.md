@@ -1,6 +1,6 @@
-# 09 · Development handoff at version 0.4.0
+# 09 · Development handoff at version 0.5.0 beta 1
 
-Status date: 17-12-2026. Branch `claude/stoic-sagan-4bo00z`, last commit `585434d`. Read this first in a new session.
+Status date: 17-12-2026. Branch `claude/stoic-sagan-4bo00z`. The last commit is the one that carries this note (`git log -1`). Read this first in a new session.
 
 ## 1. What VoucherFlow is
 
@@ -22,23 +22,26 @@ The four modules:
 | 0.4.0 | af210ad | Tauri 2 window (WebView2); SQLCipher workspaces with a recovery key; OCR of scanned statements (ocrs); B4 bank formats; split entries with cost centres, split rules and proposals |
 | 0.4.0 | e3c71c2 | Auditor flags cite the Income-tax Act, 2025, with the 1961 section in brackets (`src/itref.rs`). The TDS keys include contractors, professional fees at 10% and 2%, rent, and commission. |
 | 0.4.0 | 585434d | S1 data route: an office switch (OFF by default) and a route per client (manual / GSP API / automated portal session), mirroring ARW in principle (`src/portal.rs`) |
+| 0.4.0 | 904e9ca | This handoff note |
+| 0.5.0 beta 1 | see `git log` | Bulk proposals for Suspense (L2); global and client rules (L5, `firm.rs`); ledger suggestions and the chart library (`coa.rs`, `coa_data.rs`); rate-wise ledger map (P5, `ledmap.rs`); masters before entries in Tally and Zoho, XML with masters first when Tally does not answer, Tally masters XML import (`masters.rs`, `v5.rs`); doc 10 on Rust and Python components |
 
 ## 3. Layout
 
 - `prototype/src/`:
   - `main.rs`: tiny_http server, routes, import, reports R1–R10.
-  - `v3.rs`: 0.3 and 0.4 routes.
+  - `v3.rs`: 0.3 and 0.4 routes. `v5.rs`: 0.5 routes.
   - `db.rs`: schema, the `ADDED` migrations, SQLCipher.
+  - 0.5 modules: `coa.rs` (suggestions), `coa_data.rs` (28 Tally groups, Zoho types, about 400 standard ledgers), `firm.rs` (encrypted firm store `firm.vfdb`: global rules, map templates), `ledmap.rs` (rate-wise map), `masters.rs` (masters before entries).
   - Other modules: `tally.rs`, `parse.rs`, `gst.rs`, `recon.rs`, `bankx.rs`, `split.rs`, `ocr.rs`, `pdfbank.rs`, `itref.rs`, `portal.rs`, `ai.rs`, `cred.rs`, `report.rs`.
 - `prototype/ui/index.html`: the whole UI, embedded at build time. Screens follow the index C, P, B, Q, L, S, R, H.
 - `prototype/tests/`:
-  - `api_test.py`: 101 checks. Needs pip `sqlcipher3-binary` and `openpyxl`.
-  - `ui_test.js`: 37 screens, Playwright.
+  - `api_test.py`: 130 checks (29 new in 0.5, in `run_v5`). Needs pip `sqlcipher3-binary` and `openpyxl`.
+  - `ui_test.js`: 39 screens and the 0.5 actions, Playwright.
   - Stand-ins: `faketally.py`, `fakeservices.py`, `fakeportal.py`.
 - `docs/`:
-  - Numbered docs 01–08.
+  - Numbered docs 01–10. Doc 10 explains every Rust and Python component.
   - `guide_src/` builds docs 07 and `VoucherFlow_Guide.html`. Run `python3 docs/guide_src/build.py` from the repository root.
-- `prototype/dist/` (not in git): `VoucherFlow.exe`, `WebView2Loader.dll`, `sbom.cdx.json`, `VoucherFlow-0.4.0-setup.exe`, `VoucherFlow-0.4.0-win64.zip`.
+- `prototype/dist/` (not in git): `VoucherFlow.exe`, `WebView2Loader.dll`, `sbom.cdx.json`, `VoucherFlow-0.5.0-beta.1-setup.exe`, `VoucherFlow-0.5.0-beta.1-win64.zip`.
 
 ## 4. Build and check commands (from `prototype/`)
 
@@ -50,7 +53,7 @@ cargo build --release && python3 tests/api_test.py
 cargo build --release --target x86_64-pc-windows-gnu
 cp target/x86_64-pc-windows-gnu/release/voucherflow.exe dist/VoucherFlow.exe
 python3 tools/sbom.py dist/sbom.cdx.json
-cd installer && makensis -V1 -DVER=0.4.0 voucherflow.nsi
+cd installer && makensis -V1 -DVER=0.5.0-beta.1 -DPVER=0.5.0 voucherflow.nsi
 ```
 
 After the Windows build, copy `WebView2Loader.dll` from `target/x86_64-pc-windows-gnu/release` into `dist/`.
@@ -66,7 +69,7 @@ The portable zip is packed by a short Python script. It contains:
 
 ## 5. Status
 
-- **Plan items:** 54 of 59 built, 5 partial.
+- **Plan items:** 60 of 65 built, 5 partial. Unit tests: 52.
 - **Open items:**
   - Live proof in a real TallyPrime company. The user will run it with live data; see doc 08.
   - First live walk of the automated portal session. It was tested only against `tests/fakeportal.py`. If a portal page differs, edit `portal_recipe.json` in the data folder.
@@ -74,6 +77,7 @@ The portable zip is packed by a short Python script. It contains:
   - Automatic inbox watching (optional).
   - Roles by Windows login (1.0).
   - Reverse-charge vouchers are not posted.
+  - First live check of 0.5 against real books: the Tally master tags for GST duty ledgers (`TAXTYPE`, `GSTDUTYHEAD`, `RATEOFTAXCALCULATION`), and Zoho contact creation (`place_of_contact`, `gst_treatment`) and the journal `customer_id` on receivable/payable lines. All were tested only against stand-ins.
 - **Guide artifact:** slug `9334a787-703d-4a37-88d9-8c1861a44db2`, owner-only. Republish `docs/VoucherFlow_Guide.html` as `index.html`.
 
 ## 6. Standing rules

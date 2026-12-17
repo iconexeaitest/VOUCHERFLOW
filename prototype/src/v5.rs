@@ -1,0 +1,242 @@
+//! Routes added in 0.5: ledger suggestions and the chart library (coa), rate-wise ledger map (ledmap),
+//! global rules (firm), masters before entries (masters), Tally masters XML import and outbox download.
+
+use crate::{coa, db, es, firm, i, ledmap, masters, qj, s, tally, App, Out};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+
+pub fn handles(path: &str) -> bool {
+    ["/api/coa/", "/api/map", "/api/global/", "/api/masters/", "/api/outbox/", "/api/learner/suggest_test", "/api/tally/import_masters"].iter().any(|p| path.starts_with(p))
+}
+
+fn books_have(c: &rusqlite::Connection) -> (String, HashSet<String>) {
+    let (books, list) = coa::books_list(c);
+    (books, list.into_iter().map(|x| x.0.to_uppercase()).collect())
+}
+
+/// Masters needed by records not yet posted, with the group each would get, or the reason it has none.
+fn masters_plan(c: &rusqlite::Connection) -> Result<Value, String> {
+    let used = masters::ledgers_in_use(c)?;
+    let (books, have) = books_have(c);
+    let x = masters::ctx(c)?;
+    let rows: Vec<Value> = used
+        .iter()
+        .map(|n| {
+            let exists = have.contains(&n.to_uppercase());
+            match masters::need_for(&x, n) {
+                Ok(nd) => {
+                    let mut j = nd.json();
+                    j["exists"] = json!(exists);
+                    j["zoho_name"] = json!(coa::zoho_type_name(&nd.zoho));
+                    j
+                }
+                Err(e) => json!({"name": n, "exists": exists, "group": "", "zoho_type": "", "basis": "", "error": e}),
+            }
+        })
+        .collect();
+    Ok(json!({"books": books, "list_size": have.len(), "rows": rows}))
+}
+
+/// Creates the missing masters now (Tally live, or an import file in the outbox when Tally does not answer).
+fn masters_create(app: &App, only: &[String]) -> Result<Value, String> {
+    let c = app.c()?;
+    let mut used = masters::ledgers_in_use(c)?;
+    if !only.is_empty() {
+        used.retain(|n| only.iter().any(|o| o.eq_ignore_ascii_case(n)));
+    }
+    let (host, port, u16) = (db::meta_get(c, "tally_host"), db::meta_get(c, "tally_port"), db::meta_get(c, "tally_encoding") == "utf16");
+    let company = app.company();
+    let mut down = false;
+    let have: HashSet<String> = match tally::ledgers(&host, &port, &company, u16) {
+        Ok(list) => {
+            db::meta_set(c, "tally_ledgers", &json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": "tally"}).to_string()).map_err(es)?;
+            list.iter().map(|x| x.0.to_uppercase()).collect()
+        }
+        Err(e) if e.starts_with("CONNECT") => {
+            down = true;
+            masters::tally_have(c)
+        }
+        Err(e) => return Err(e),
+    };
+    let (needs, bad) = masters::plan(c, &used, &have)?;
+    if needs.is_empty() {
+        return Ok(json!({"sent": 0, "created": 0, "unresolved": bad, "message": if have.is_empty() { "No ledger list: fetch it in S2 or import a Tally masters XML in C3" } else { "Every ledger in use is already in Tally" }}));
+    }
+    let env = tally::envelope_vouchers(&company, &needs.iter().map(masters::tally_xml).collect::<String>());
+    if !down {
+        match tally::post_raw(&host, &port, &env, 60, u16) {
+            Ok(raw) => {
+                let r = tally::parse_resp(&raw);
+                if let Ok(list) = tally::ledgers(&host, &port, &company, u16) {
+                    db::meta_set(c, "tally_ledgers", &json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": "tally"}).to_string()).map_err(es)?;
+                }
+                app.audit("masters.create", &format!("{} master(s): created {} errors {} {}", needs.len(), r.created, r.errors, r.line_error))?;
+                return Ok(json!({"sent": needs.len(), "created": r.created, "errors": r.errors, "message": r.line_error, "masters": needs.iter().map(|n| n.json()).collect::<Vec<_>>(), "unresolved": bad}));
+            }
+            Err(e) if e.starts_with("CONNECT") => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let fname = format!("tally_masters_{}.xml", chrono::Local::now().format("%Y%m%d_%H%M%S"));
+    std::fs::write(app.outbox()?.join(&fname), env.as_bytes()).map_err(es)?;
+    app.audit("masters.export", &format!("Tally offline; {} master(s) written to {fname} sha256 {}", needs.len(), db::sha256_hex(env.as_bytes())))?;
+    Ok(json!({"sent": 0, "created": 0, "file": fname, "masters": needs.iter().map(|n| n.json()).collect::<Vec<_>>(), "unresolved": bad, "message": format!("Tally not reachable: {} master(s) saved as {fname}. Import it in TallyPrime (Import > Masters), then post.", needs.len())}))
+}
+
+pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, body: &[u8]) -> Result<Out, String> {
+    let bj = || -> Result<Value, String> {
+        if body.is_empty() {
+            Ok(json!({}))
+        } else {
+            serde_json::from_slice(body).map_err(|e| format!("Bad request body: {e}"))
+        }
+    };
+    let ok = |v: Value| Ok(Out::J(v));
+    let qs = |k: &str| q.get(k).cloned().unwrap_or_default();
+    match (method, path) {
+        // ---------------------------------------------------------------- suggestions and library
+        ("GET", "/api/coa/suggest") => {
+            let lim = qs("limit").parse().unwrap_or(8usize).clamp(1, 30);
+            ok(json!(coa::suggest(app.c()?, &qs("q"), &qs("ctx"), lim, true)))
+        }
+        ("GET", "/api/coa/groups") => {
+            let books = if qs("books").is_empty() { app.c().map(|c| db::meta_get(c, "books")).unwrap_or_default() } else { qs("books") };
+            ok(json!({"books": books, "groups": coa::groups_json(&books)}))
+        }
+        ("GET", "/api/coa/library") => {
+            let f = crate::classify::clean(&qs("q"));
+            let rows: Vec<Value> = crate::coa_data::LEDGERS
+                .iter()
+                .filter(|l| f.is_empty() || crate::classify::clean(l.0).contains(&f) || crate::classify::clean(l.1).contains(&f))
+                .map(|l| json!({"name": l.0, "tally_group": l.1, "zoho_type": l.2, "zoho_name": coa::zoho_type_name(l.2), "keywords": l.3}))
+                .collect();
+            ok(json!({"n": crate::coa_data::LEDGERS.len(), "rows": rows}))
+        }
+        ("GET", "/api/learner/suggest_test") => ok(coa::learning_test(app.c()?)),
+        // ---------------------------------------------------------------- rate-wise ledger map
+        ("GET", "/api/map") => ok(ledmap::overview(app.c()?, if qs("kind") == "purchase" { "purchase" } else { "sales" })?),
+        ("POST", "/api/map/save") => {
+            let b = bj()?;
+            let rows = b.get("rows").and_then(|a| a.as_array()).cloned().unwrap_or_default();
+            ok(json!({"saved": ledmap::save(app, &s(&b, "kind"), &rows)?}))
+        }
+        ("POST", "/api/map/apply") => {
+            let b = bj()?;
+            let kind = s(&b, "kind");
+            if kind != "sales" && kind != "purchase" {
+                return Err("kind must be sales or purchase".into());
+            }
+            ok(ledmap::apply(app, &kind, b.get("overwrite").and_then(|x| x.as_bool()).unwrap_or(false))?)
+        }
+        ("POST", "/api/map/template/save") => {
+            let b = bj()?;
+            let kind = s(&b, "kind");
+            let rows = qj(app.c()?, "SELECT * FROM ledger_map WHERE kind=?1", &[&kind])?;
+            if rows.is_empty() {
+                return Err("No map lines saved for this client yet".into());
+            }
+            ok(json!({"saved": firm::save_template(app, &kind, &rows)?}))
+        }
+        ("POST", "/api/map/template/load") => {
+            let b = bj()?;
+            let kind = s(&b, "kind");
+            let t = firm::map_template(&kind)?;
+            if t.is_empty() {
+                return Err("The firm has no template for this kind yet".into());
+            }
+            let n = ledmap::save(app, &kind, &t)?;
+            ok(json!({"loaded": n}))
+        }
+        // ---------------------------------------------------------------- global rules
+        ("GET", "/api/global/rules") => ok(firm::list(app)?),
+        ("POST", "/api/global/rule/save") => {
+            let r = firm::save(app, &bj()?)?;
+            let n = if app.conn.is_some() { crate::reclassify(app)? } else { 0 };
+            ok(json!({"id": r["id"], "reclassified": n}))
+        }
+        ("POST", "/api/global/rule/toggle") => {
+            firm::toggle(app, i(&bj()?, "id"))?;
+            let n = if app.conn.is_some() { crate::reclassify(app)? } else { 0 };
+            ok(json!({"reclassified": n}))
+        }
+        ("POST", "/api/global/rule/client") => {
+            let b = bj()?;
+            firm::client_off(app, i(&b, "id"), b.get("off").and_then(|x| x.as_bool()).unwrap_or(true))?;
+            ok(json!({"reclassified": crate::reclassify(app)?}))
+        }
+        ("POST", "/api/global/share") => ok(firm::share(app, i(&bj()?, "id"))?),
+        ("POST", "/api/global/adopt") => {
+            let r = firm::adopt(app, i(&bj()?, "id"))?;
+            ok(json!({"rule_id": r["rule_id"], "reclassified": crate::reclassify(app)?}))
+        }
+        ("POST", "/api/global/test") => {
+            let b = bj()?;
+            let c = app.c()?;
+            let (pat, dir) = (s(&b, "pattern"), s(&b, "direction"));
+            let rows = qj(c, "SELECT id,txn_date,narr,debit,credit,ledger FROM bank", &[])?;
+            let hits: Vec<&Value> = rows.iter().filter(|r| crate::classify::direction_ok(&dir, i(r, "debit") > 0) && crate::classify::matches(&pat, &crate::classify::clean(&s(r, "narr")))).collect();
+            let disagree = hits.iter().filter(|r| s(r, "ledger") != s(&b, "ledger") && s(r, "ledger") != "Suspense").count();
+            ok(json!({"hits": hits.len(), "disagree": disagree, "sample": hits.iter().take(8).collect::<Vec<_>>()}))
+        }
+        // ---------------------------------------------------------------- masters
+        ("GET", "/api/masters/plan") => ok(masters_plan(app.c()?)?),
+        ("POST", "/api/masters/group") => {
+            let b = bj()?;
+            let c = app.c()?;
+            let (name, g, mut z) = (s(&b, "name").trim().to_string(), s(&b, "tally_group"), s(&b, "zoho_type"));
+            if name.is_empty() {
+                return Err("Give the ledger name".into());
+            }
+            if g.is_empty() && z.is_empty() {
+                c.execute("DELETE FROM ledger_group WHERE name=?1", [&name]).map_err(es)?;
+            } else {
+                if !g.is_empty() && !coa::tally_group_ok(&g) {
+                    return Err(format!("'{g}' is not a TallyPrime group"));
+                }
+                if !z.is_empty() && !coa::zoho_type_ok(&z) {
+                    return Err(format!("'{z}' is not a Zoho Books account type"));
+                }
+                if z.is_empty() {
+                    z = coa::tally_to_zoho(&g).to_string();
+                }
+                c.execute("INSERT INTO ledger_group(name,tally_group,zoho_type,source,updated) VALUES(?1,?2,?3,'person',?4) ON CONFLICT(name) DO UPDATE SET tally_group=excluded.tally_group,zoho_type=excluded.zoho_type,source='person',updated=excluded.updated", rusqlite::params![name, g, z, db::now()]).map_err(es)?;
+            }
+            app.audit("masters.group", &format!("{name}: Tally group '{g}', Zoho type '{z}'"))?;
+            ok(json!({}))
+        }
+        ("POST", "/api/masters/create") => {
+            let b = bj()?;
+            let only: Vec<String> = b.get("names").and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            ok(masters_create(app, &only)?)
+        }
+        ("POST", "/api/tally/import_masters") => {
+            let list = masters::parse_masters_xml(body);
+            if list.is_empty() {
+                return Err("No ledgers found. Export from TallyPrime: Display More Reports > List of Accounts > Export (Alt+E), format XML.".into());
+            }
+            let c = app.c()?;
+            db::meta_set(c, "tally_ledgers", &json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": format!("file {}", qs("name"))}).to_string()).map_err(es)?;
+            db::meta_set(c, "books", "tally").map_err(es)?;
+            app.audit("tally.import_masters", &format!("{} ledgers read from {} (sha256 {})", list.len(), qs("name"), &db::sha256_hex(body)[..16]))?;
+            ok(json!({"n": list.len()}))
+        }
+        // ---------------------------------------------------------------- outbox download
+        ("GET", "/api/outbox/file") => {
+            let name = qs("name");
+            if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") || !(name.ends_with(".xml") || name.ends_with(".json")) {
+                return Err("Give a file name from the outbox".into());
+            }
+            let bytes = std::fs::read(app.outbox()?.join(&name)).map_err(|_| "File not in the outbox".to_string())?;
+            Ok(Out::File(if name.ends_with(".xml") { "application/xml" } else { "application/json" }, name, bytes))
+        }
+        ("GET", "/api/outbox/list") => {
+            let dir = app.outbox()?;
+            let mut v: Vec<Value> = std::fs::read_dir(&dir)
+                .map(|rd| rd.flatten().filter(|e| e.path().is_file()).map(|e| json!({"name": e.file_name().to_string_lossy(), "bytes": e.metadata().map(|m| m.len()).unwrap_or(0)})).collect())
+                .unwrap_or_default();
+            v.sort_by_key(|x| std::cmp::Reverse(s(x, "name")));
+            ok(json!({"folder": dir.to_string_lossy(), "files": v}))
+        }
+        _ => Err(format!("Unknown route {method} {path}")),
+    }
+}

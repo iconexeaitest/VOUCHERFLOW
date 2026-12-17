@@ -20,7 +20,7 @@ const SHOTS = process.argv[2] || '';
     await p.waitForTimeout(450);
     const title = await p.$eval('.main', m => m.innerText.slice(0, 60)).catch(() => '');
     if (!title.trim()) errs.push(`${id}: empty screen`); else ok++;
-    if (SHOTS && ['C1', 'C2', 'B1', 'B4', 'L2', 'S5', 'R11', 'R12', 'R13', 'R14', 'R15'].includes(id))
+    if (SHOTS && ['C1', 'C2', 'C3', 'B1', 'B4', 'L2', 'L5', 'P5', 'S5', 'R11', 'R12', 'R13', 'R14', 'R15'].includes(id))
       await p.screenshot({ path: `${SHOTS}/app_${id}.png` });
   }
   // A few v3 actions that need no outside service.
@@ -57,6 +57,22 @@ const SHOTS = process.argv[2] || '';
     await p.click('#ofs'); await p.waitForTimeout(600);
     if (!(await p.$('#rseg button[data-r="browser"][disabled]'))) errs.push('S1: switch did not turn off');
   }
+  // 0.5: rate-wise map, bulk proposals, global rule, live ledger suggestions, masters plan
+  await p.click('.ri[data-go="P5"]'); await p.waitForTimeout(600);
+  if ((await p.$$('#mt tr[data-r]')).length < 1) errs.push('P5: no rate lines');
+  else { await p.click('#ma'); await p.waitForTimeout(900); const t = await p.$eval('.dlg', d => d.innerText).catch(() => ''); if (!/mapped/i.test(t)) errs.push('P5: apply gave no result'); else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_P5_applied.png` }); const c = await p.$('.dlg .ft button'); if (c) await c.click(); }
+  await p.click('.ri[data-go="L2"]'); await p.waitForTimeout(500);
+  await p.click('#mine'); await p.waitForTimeout(900);
+  if (!(await p.$('#pall'))) errs.push('L2: bulk bar missing');
+  await p.click('.ri[data-go="L5"]'); await p.waitForTimeout(500);
+  await p.fill('#gp', 'EPFO|EPF'); await p.fill('#gl', 'PF Payable'); await p.click('#gs'); await p.waitForTimeout(800);
+  if (!(await p.$('[data-ge]'))) errs.push('L5: global rule not listed after save');
+  await p.click('.ri[data-go="L1"]'); await p.waitForTimeout(500);
+  await p.fill('#rl', 'electric'); await p.waitForTimeout(900);
+  const opts = await p.$$eval('#ledl option', o => o.map(x => x.value));
+  if (!opts.includes('Electricity Charges')) errs.push('L1: no ledger suggestion for "electric"');
+  await p.click('.ri[data-go="C3"]'); await p.waitForTimeout(700);
+  if (!(await p.$('#bk')) || !(await p.$('#am'))) errs.push('C3: books and masters panel missing');
   await b.close();
   console.log(`${ok}/${ids.length} screens rendered; ${errs.length} problem(s)`);
   errs.forEach(e => console.log('  ' + e));

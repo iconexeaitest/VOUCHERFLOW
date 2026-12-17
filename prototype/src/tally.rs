@@ -10,7 +10,7 @@ use std::time::Duration;
 pub fn xe(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
-fn unxe(s: &str) -> String {
+pub fn unxe(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
@@ -169,6 +169,8 @@ pub struct DocIn {
     pub cess: Paise,
     pub total: Paise,
     pub ledger: String,
+    /// rate-wise plan from the bulk ledger map (P5); empty = one line with the default tax ledgers
+    pub plan: Vec<crate::ledmap::MapLine>,
 }
 
 pub fn build_doc(d: &DocIn, cfg: &Cfg) -> (Option<Voucher>, Check) {
@@ -228,10 +230,46 @@ pub fn build_doc(d: &DocIn, cfg: &Cfg) -> (Option<Voucher>, Check) {
         };
         (vt, -s, s, s, ("led_in_igst", "led_in_cgst", "led_in_sgst"))
     };
-    let mut legs = vec![Leg { ledger: d.party.clone(), dr: party_dr * total, bill: Some(d.doc_no.clone()), cc: None }, Leg { ledger: d.ledger.clone(), dr: line_dr * d.taxable, bill: None, cc: None }];
-    for (amt, key) in [(d.igst, tl.0), (d.cgst, tl.1), (d.sgst, tl.2), (d.cess, "led_cess")] {
-        if amt != 0 {
-            legs.push(Leg { ledger: cfg.l(key), dr: tax_dr * amt, bill: None, cc: None });
+    let mut legs = vec![Leg { ledger: d.party.clone(), dr: party_dr * total, bill: Some(d.doc_no.clone()), cc: None }];
+    if d.plan.is_empty() {
+        legs.push(Leg { ledger: d.ledger.clone(), dr: line_dr * d.taxable, bill: None, cc: None });
+        for (amt, key) in [(d.igst, tl.0), (d.cgst, tl.1), (d.sgst, tl.2), (d.cess, "led_cess")] {
+            if amt != 0 {
+                legs.push(Leg { ledger: cfg.l(key), dr: tax_dr * amt, bill: None, cc: None });
+            }
+        }
+    } else {
+        let p = &d.plan;
+        let sum = p.iter().fold((0, 0, 0, 0, 0), |a, x| (a.0 + x.taxable, a.1 + x.igst, a.2 + x.cgst, a.3 + x.sgst, a.4 + x.cess));
+        if sum != (d.taxable, d.igst, d.cgst, d.sgst, d.cess) {
+            ck.errors.push("Rate-wise ledger plan no longer matches the document: apply the ledger map again (P5)".into());
+            return (None, ck);
+        }
+        // one leg per ledger: lines of the same ledger are added together, in the order first seen
+        let mut add = |ledger: String, amt: Paise| {
+            if amt == 0 {
+                return;
+            }
+            match legs.iter_mut().skip(1).find(|l| l.ledger.eq_ignore_ascii_case(&ledger)) {
+                Some(l) => l.dr += amt,
+                None => legs.push(Leg { ledger, dr: amt, bill: None, cc: None }),
+            }
+        };
+        for x in p {
+            if x.ledger.trim().is_empty() {
+                ck.errors.push(format!("No ledger for the {}% {} line", x.rate, x.supply));
+            }
+            add(x.ledger.clone(), line_dr * x.taxable);
+        }
+        let pick = |own: &str, key: &str| if own.trim().is_empty() { cfg.l(key) } else { own.to_string() };
+        for x in p {
+            add(pick(&x.led_igst, tl.0), tax_dr * x.igst);
+            add(pick(&x.led_cgst, tl.1), tax_dr * x.cgst);
+            add(pick(&x.led_sgst, tl.2), tax_dr * x.sgst);
+            add(pick(&x.led_cess, "led_cess"), tax_dr * x.cess);
+        }
+        if !ck.errors.is_empty() {
+            return (None, ck);
         }
     }
     if diff != 0 {
@@ -341,7 +379,7 @@ pub struct Resp {
     pub raw: String,
 }
 
-fn decode(bytes: &[u8]) -> String {
+pub fn decode(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFF, 0xFE]) {
         let u: Vec<u16> = bytes[2..].chunks(2).filter(|c| c.len() == 2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         return String::from_utf16_lossy(&u);
@@ -506,7 +544,7 @@ mod tests {
         Cfg { fy: "2026-27".into(), client_state: "33".into(), led }
     }
     fn doc(kind: &str) -> DocIn {
-        DocIn { kind: kind.into(), gstin: "33AABCS1429B1ZB".into(), party: "Shree Lakshmi Cotton".into(), doc_no: "SLC/101".into(), doc_date: "2026-04-18".into(), doc_type: "INV".into(), pos: "33".into(), taxable: 10000000, igst: 0, cgst: 900000, sgst: 900000, cess: 0, total: 11800000, ledger: "Purchases".into() }
+        DocIn { kind: kind.into(), gstin: "33AABCS1429B1ZB".into(), party: "Shree Lakshmi Cotton".into(), doc_no: "SLC/101".into(), doc_date: "2026-04-18".into(), doc_type: "INV".into(), pos: "33".into(), taxable: 10000000, igst: 0, cgst: 900000, sgst: 900000, cess: 0, total: 11800000, ledger: "Purchases".into(), plan: vec![] }
     }
     #[test]
     fn purchase_balances_with_input_tax_debited() {

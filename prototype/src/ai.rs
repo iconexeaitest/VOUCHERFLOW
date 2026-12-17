@@ -171,6 +171,8 @@ pub struct Zoho {
     org: String,
     token: String,
     accounts: HashMap<String, String>,
+    /// upper-case account name -> (name as in Zoho, account type)
+    kinds: HashMap<String, (String, String)>,
 }
 
 pub fn zoho_configured(c: &rusqlite::Connection) -> bool {
@@ -197,26 +199,96 @@ pub fn zoho_connect(c: &rusqlite::Connection) -> Result<Zoho, String> {
         .map_err(es)?;
     let token = tok["access_token"].as_str().ok_or_else(|| format!("Zoho sign-in failed: {}", tok["error"].as_str().unwrap_or("no access token")))?.to_string();
     let mut accounts = HashMap::new();
+    let mut kinds = HashMap::new();
     for page in 1..=20 {
         let v: Value = a.get(&format!("{api}/chartofaccounts?organization_id={org}&page={page}&per_page=200")).set("Authorization", &format!("Zoho-oauthtoken {token}")).call().map_err(read_err)?.into_json().map_err(es)?;
         for x in v["chartofaccounts"].as_array().cloned().unwrap_or_default() {
             accounts.insert(s(&x, "account_name").to_uppercase(), s(&x, "account_id"));
+            kinds.insert(s(&x, "account_name").to_uppercase(), (s(&x, "account_name"), s(&x, "account_type")));
         }
         if !v["page_context"]["has_more_page"].as_bool().unwrap_or(false) {
             break;
         }
     }
-    Ok(Zoho { api, org, token, accounts })
+    Ok(Zoho { api, org, token, accounts, kinds })
 }
 
 impl Zoho {
     pub fn accounts(&self) -> usize {
         self.accounts.len()
     }
-    /// Creates one journal. Every ledger must exist in Zoho's chart of accounts under the same name.
-    pub fn post(&self, v: &tally::Voucher) -> Result<String, String> {
+    pub fn has(&self, name: &str) -> bool {
+        self.accounts.contains_key(&name.to_uppercase())
+    }
+    /// Chart of accounts as (names, types), for the ledger cache and suggestions.
+    pub fn chart(&self) -> (Vec<String>, Vec<String>) {
+        let mut v: Vec<&(String, String)> = self.kinds.values().collect();
+        v.sort();
+        (v.iter().map(|x| x.0.clone()).collect(), v.iter().map(|x| x.1.clone()).collect())
+    }
+    fn auth(&self) -> String {
+        format!("Zoho-oauthtoken {}", self.token)
+    }
+    /// The first account of a type (accounts_receivable, accounts_payable), by id.
+    fn account_of_type(&self, t: &str) -> Option<String> {
+        let mut v: Vec<(&String, &(String, String))> = self.kinds.iter().filter(|x| x.1 .1 == t).collect();
+        v.sort();
+        v.first().and_then(|x| self.accounts.get(x.0).cloned())
+    }
+    /// Creates an account in the chart of accounts (master before entry).
+    pub fn create_account(&mut self, name: &str, account_type: &str) -> Result<String, String> {
+        let r: Value = agent(30)
+            .post(&format!("{}/chartofaccounts?organization_id={}", self.api, self.org))
+            .set("Authorization", &self.auth())
+            .send_json(json!({"account_name": name, "account_type": account_type}))
+            .map_err(read_err)?
+            .into_json()
+            .map_err(es)?;
+        if r["code"].as_i64() != Some(0) {
+            return Err(format!("Zoho did not create account '{name}': {}", r["message"].as_str().unwrap_or("no reason given")));
+        }
+        let id = r["chart_of_account"]["account_id"].as_str().map(String::from).unwrap_or_else(|| r["chart_of_account"]["account_id"].to_string());
+        self.accounts.insert(name.to_uppercase(), id.clone());
+        self.kinds.insert(name.to_uppercase(), (name.to_string(), account_type.to_string()));
+        Ok(id)
+    }
+    /// Finds a contact by exact name, or creates it (customer or vendor, with GSTIN). Returns the contact id.
+    pub fn ensure_contact(&self, name: &str, vendor: bool, gstin: &str, state: &str) -> Result<(String, bool), String> {
+        let q: Value = agent(30)
+            .get(&format!("{}/contacts?organization_id={}&contact_name={}", self.api, self.org, url_enc(name)))
+            .set("Authorization", &self.auth())
+            .call()
+            .map_err(read_err)?
+            .into_json()
+            .map_err(es)?;
+        if let Some(cn) = q["contacts"].as_array().and_then(|a| a.iter().find(|x| s(x, "contact_name").eq_ignore_ascii_case(name))) {
+            return Ok((s(cn, "contact_id"), false));
+        }
+        let mut body = json!({"contact_name": name, "contact_type": if vendor { "vendor" } else { "customer" }, "gst_treatment": if gstin.is_empty() { if vendor { "business_none" } else { "consumer" } } else { "business_gst" }});
+        if !gstin.is_empty() {
+            body["gst_no"] = json!(gstin);
+        }
+        let pc = zoho_state(state);
+        if !pc.is_empty() {
+            body["place_of_contact"] = json!(pc);
+        }
+        let r: Value = agent(30).post(&format!("{}/contacts?organization_id={}", self.api, self.org)).set("Authorization", &self.auth()).send_json(body).map_err(read_err)?.into_json().map_err(es)?;
+        if r["code"].as_i64() != Some(0) {
+            return Err(format!("Zoho did not create contact '{name}': {}", r["message"].as_str().unwrap_or("no reason given")));
+        }
+        Ok((s(&r["contact"], "contact_id"), true))
+    }
+    /// Creates one journal. Every ledger must exist in Zoho's chart of accounts under the same name, except
+    /// party legs: those post to Accounts Receivable (customer) or Accounts Payable (vendor) with the contact.
+    pub fn post(&self, v: &tally::Voucher, contacts: &HashMap<String, (String, bool)>) -> Result<String, String> {
         let mut lines = vec![];
         for l in &v.legs {
+            if let Some((cid, vendor)) = contacts.get(&l.ledger.to_uppercase()) {
+                let t = if *vendor { "accounts_payable" } else { "accounts_receivable" };
+                let id = self.account_of_type(t).ok_or_else(|| format!("No {t} account in Zoho Books' chart of accounts"))?;
+                lines.push(json!({"account_id": id, "customer_id": cid, "debit_or_credit": if l.dr > 0 { "debit" } else { "credit" }, "amount": (l.dr.abs() as f64) / 100.0}));
+                continue;
+            }
             let id = self.accounts.get(&l.ledger.to_uppercase()).ok_or_else(|| format!("Account '{}' is not in Zoho Books' chart of accounts", l.ledger))?;
             lines.push(json!({"account_id": id, "debit_or_credit": if l.dr > 0 { "debit" } else { "credit" }, "amount": (l.dr.abs() as f64) / 100.0}));
         }
@@ -228,4 +300,19 @@ impl Zoho {
             Err(format!("Zoho: {}", r["message"].as_str().unwrap_or("journal not created")))
         }
     }
+}
+
+/// Zoho's place-of-contact code for a GST state code.
+pub fn zoho_state(code: &str) -> &'static str {
+    match code {
+        "01" => "JK", "02" => "HP", "03" => "PB", "04" => "CH", "05" => "UT", "06" => "HR", "07" => "DL", "08" => "RJ", "09" => "UP",
+        "10" => "BR", "11" => "SK", "12" => "AR", "13" => "NL", "14" => "MN", "15" => "MZ", "16" => "TR", "17" => "ML", "18" => "AS",
+        "19" => "WB", "20" => "JH", "21" => "OR", "22" => "CG", "23" => "MP", "24" => "GJ", "26" => "DN", "27" => "MH", "29" => "KA",
+        "30" => "GA", "31" => "LD", "32" => "KL", "33" => "TN", "34" => "PY", "35" => "AN", "36" => "TG", "37" => "AP", "38" => "LA",
+        _ => "",
+    }
+}
+
+fn url_enc(x: &str) -> String {
+    x.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }

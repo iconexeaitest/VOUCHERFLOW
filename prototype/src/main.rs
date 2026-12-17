@@ -7,9 +7,14 @@
 mod ai;
 mod bankx;
 mod classify;
+mod coa;
+mod coa_data;
 mod cred;
 mod db;
+mod firm;
 mod gst;
+mod ledmap;
+mod masters;
 mod itref;
 mod ocr;
 mod parse;
@@ -21,6 +26,7 @@ mod report;
 mod split;
 mod tally;
 mod v3;
+mod v5;
 
 use parse::Paise;
 use report::{Cell, Sheet};
@@ -297,7 +303,7 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         }
         c.execute("INSERT INTO import_batch(ts,actor,kind,account,file_name,sha256,rows_read,rows_skipped,check_result,notes,status) VALUES(?1,?2,'bank',?3,?4,?5,?6,?7,?8,?9,'ok')", params![db::now(), actor, account, name, sha, br.rows.len() as i64, skipped.len() as i64, if br.balance_breaks.is_empty() { "ok" } else { "breaks" }, notes.join("; ")]).map_err(es)?;
         let bid = c.last_insert_rowid();
-        let (rules, memory, lib) = load_rules(c)?;
+        let (rules, memory, global, lib) = load_rules(c)?;
         let mut dups = 0;
         for r in &br.rows {
             let dup: Option<i64> = c.query_row("SELECT id FROM bank WHERE account=?1 AND txn_date=?2 AND debit=?3 AND credit=?4 AND narr=?5 AND batch_id<>?6 LIMIT 1", params![account, r.date, r.debit, r.credit, r.narr, bid], |x| x.get(0)).optional().map_err(es)?;
@@ -309,7 +315,7 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
             if br.balance_breaks.contains(&r.src_row) {
                 flags.push("Balance does not carry from the previous row".into());
             }
-            let h = classify::resolve(&r.narr, r.debit > 0, &rules, &memory, lib);
+            let h = classify::resolve(&r.narr, r.debit > 0, &rules, &memory, &global, lib);
             c.execute(
                 "INSERT INTO bank(batch_id,account,src_row,txn_date,narr,reference,debit,credit,balance,ledger,vtype,basis,rule_id,flag) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
                 params![bid, account, r.src_row as i64, r.date, r.narr, r.reference, r.debit, r.credit, r.balance, h.ledger, h.vtype, h.basis, h.rule_id, flags.join("; ")],
@@ -445,7 +451,9 @@ fn insert_doc(c: &Connection, bid: i64, kind: &str, d: &parse::Doc) -> Result<()
 
 type Memory = Vec<(String, String, String, String, i64)>;
 
-fn load_rules(c: &Connection) -> Result<(Vec<classify::Rule>, Memory, bool), String> {
+type Loaded = (Vec<classify::Rule>, Memory, Vec<classify::Rule>, bool);
+
+fn load_rules(c: &Connection) -> Result<Loaded, String> {
     let mut st = c.prepare("SELECT id,pattern,ledger,vtype,direction,priority FROM rule WHERE active=1").map_err(es)?;
     let rules = st
         .query_map([], |r| Ok(classify::Rule { id: r.get(0)?, pattern: r.get(1)?, ledger: r.get(2)?, vtype: r.get(3)?, direction: r.get(4)?, priority: r.get(5)? }))
@@ -462,21 +470,22 @@ fn load_rules(c: &Connection) -> Result<(Vec<classify::Rule>, Memory, bool), Str
         .collect::<Result<Vec<_>, _>>()
         .map_err(es)?;
     let lib = db::meta_get(c, "library_rules") == "on";
-    Ok((rules, memory, lib))
+    let global = firm::active_for(c);
+    Ok((rules, memory, global, lib))
 }
 
 /// Learner health: an offline eval of the bank classifier, run on this PC with no AI call.
 /// Golden set = rows a person classified (basis 'User'). Rules and library are scored out of sample;
 /// memory is built from those same corrections, so its score is in-sample and shown apart.
 fn learner_eval(c: &Connection) -> Result<Value, String> {
-    let (rules, memory, lib) = load_rules(c)?;
+    let (rules, memory, global, lib) = load_rules(c)?;
     let cov = qj(c, "SELECT CASE WHEN basis LIKE 'Rule%' THEN 'Rule' WHEN basis LIKE 'Memory%' THEN 'Memory' ELSE basis END AS basis, COUNT(*) n, SUM(debit+credit) v FROM bank GROUP BY 1 ORDER BY n DESC", &[])?;
     let gold = qj(c, "SELECT id, narr, debit, ledger FROM bank WHERE basis='User'", &[])?;
     let score = |use_memory: bool| {
         let (mut answered, mut correct, mut wrong) = (0i64, 0i64, vec![]);
         for g in &gold {
             let mem: &[(String, String, String, String, i64)] = if use_memory { &memory } else { &[] };
-            let h = classify::resolve(&s(g, "narr"), i(g, "debit") > 0, &rules, mem, lib);
+            let h = classify::resolve(&s(g, "narr"), i(g, "debit") > 0, &rules, mem, &global, lib);
             if h.ledger == "Suspense" {
                 continue;
             }
@@ -499,9 +508,9 @@ fn learner_eval(c: &Connection) -> Result<Value, String> {
     Ok(json!({"coverage": cov, "rules_only": score(false), "full": score(true), "per_rule": per_rule, "conflicted": conflicted, "proposals": props, "corrections": corr, "library": lib}))
 }
 
-fn reclassify(app: &App) -> Result<i64, String> {
+pub(crate) fn reclassify(app: &App) -> Result<i64, String> {
     let c = app.c()?;
-    let (rules, memory, lib) = load_rules(c)?;
+    let (rules, memory, global, lib) = load_rules(c)?;
     let rows: Vec<(i64, String, i64)> = {
         let mut st = c.prepare("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown','paired') AND basis NOT IN ('User','User split') AND basis NOT LIKE 'Split rule%'").map_err(es)?;
         let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(es)?.collect::<Result<Vec<_>, _>>().map_err(es)?;
@@ -509,7 +518,7 @@ fn reclassify(app: &App) -> Result<i64, String> {
     };
     let mut n = 0;
     for (id, narr, debit) in rows {
-        let h = classify::resolve(&narr, debit > 0, &rules, &memory, lib);
+        let h = classify::resolve(&narr, debit > 0, &rules, &memory, &global, lib);
         n += c.execute("UPDATE bank SET ledger=?1, vtype=?2, basis=?3, rule_id=?4 WHERE id=?5 AND (ledger IS NOT ?1 OR basis IS NOT ?3)", params![h.ledger, h.vtype, h.basis, h.rule_id, id]).map_err(es)? as i64;
         c.execute("DELETE FROM bank_split WHERE bank_id=?1", [id]).map_err(es)?;
     }
@@ -550,6 +559,100 @@ fn learn(c: &Connection) -> Result<i64, String> {
                     }
                 }
             }
+        }
+    }
+    Ok(made)
+}
+
+/// One decision on one proposal. accept = memory; rule = client rule; global = firm-wide rule (FlowStat F2:
+/// it still acts only on clients that switch global rules on); reject.
+fn decide_proposal(app: &App, id: i64, act: &str) -> Result<(), String> {
+    let c = app.c()?;
+    let p = qj(c, "SELECT * FROM proposal WHERE id=?1", &[&id])?.pop().ok_or("Proposal not found")?;
+    if s(&p, "status") != "open" && act != "reject" {
+        return Err(format!("Proposal {id} is already {}", s(&p, "status")));
+    }
+    let key = s(&p, "key");
+    let pat = key.split('|').next().unwrap_or("").to_string();
+    match act {
+        "accept" => {
+            c.execute("UPDATE proposal SET status='accepted' WHERE id=?1", [id]).map_err(es)?;
+        }
+        "reject" => {
+            c.execute("UPDATE proposal SET status='rejected' WHERE id=?1", [id]).map_err(es)?;
+        }
+        "rule" => {
+            c.execute("INSERT INTO rule(pattern,ledger,vtype,direction,priority,origin,created) VALUES(?1,?2,?3,?4,50,'learned',?5)", params![pat, s(&p, "ledger"), s(&p, "vtype"), s(&p, "direction"), db::now()]).map_err(es)?;
+            c.execute("UPDATE proposal SET status='promoted' WHERE id=?1", [id]).map_err(es)?;
+        }
+        "global" => {
+            let (gid, _) = firm::add(app, &pat, &s(&p, "ledger"), &s(&p, "vtype"), &s(&p, "direction"), 100, "learned", &format!("from proposal {id}"))?;
+            c.execute("UPDATE proposal SET status='global' WHERE id=?1", [id]).map_err(es)?;
+            app.audit("proposal.global", &format!("{key} -> G{gid}"))?;
+        }
+        _ => return Err("Unknown action".into()),
+    }
+    app.audit(&format!("proposal.{act}"), &format!("{key} -> {} ({} support, {} overrides, {})", s(&p, "ledger"), i(&p, "support"), i(&p, "overrides"), s(&p, "origin")))?;
+    Ok(())
+}
+
+/// Proposals with a live preview (FlowStat F5 tier 1): rows the key would cover, and how many are in Suspense now.
+fn proposal_preview(c: &Connection) -> Result<Vec<Value>, String> {
+    let mut cover: HashMap<String, (i64, i64)> = HashMap::new();
+    for r in qj(c, "SELECT narr, debit, ledger FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown','paired')", &[])? {
+        let k = format!("{}|{}", classify::memory_key(&s(&r, "narr")), if i(&r, "debit") > 0 { "Dr" } else { "Cr" });
+        let e = cover.entry(k).or_default();
+        e.0 += 1;
+        if s(&r, "ledger") == "Suspense" {
+            e.1 += 1;
+        }
+    }
+    let mut v = qj(c, "SELECT * FROM proposal ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, support DESC, id", &[])?;
+    for p in v.iter_mut() {
+        let (rows, susp) = cover.get(&s(p, "key")).cloned().unwrap_or_default();
+        p["rows"] = json!(rows);
+        p["suspense"] = json!(susp);
+    }
+    Ok(v)
+}
+
+/// Bulk proposals from Suspense (FlowStat F5 tiers 2 and 3): each Suspense group (same counterparty key and
+/// side) gets one proposal, from the nearest row a person or rule already classified (token overlap 50% or
+/// more), else from the chart-of-accounts library keywords. A person approves them, one by one or in bulk.
+fn mine_proposals(c: &Connection) -> Result<i64, String> {
+    let known: Vec<(std::collections::HashSet<String>, bool, String, String, i64)> = qj(c, "SELECT id, narr, debit, ledger, vtype FROM bank WHERE ledger<>'Suspense' AND ledger<>'(Split)' AND (basis='User' OR basis LIKE 'Rule%' OR basis LIKE 'Memory%' OR basis LIKE 'Global%')", &[])?
+        .iter()
+        .map(|r| (bankx::tokens(&s(r, "narr")), i(r, "debit") > 0, s(r, "ledger"), s(r, "vtype"), i(r, "id")))
+        .collect();
+    let mut groups: Vec<(String, bool, Vec<String>)> = vec![];
+    for r in qj(c, "SELECT narr, debit FROM bank WHERE ledger='Suspense' AND status NOT IN ('posted','exported','confirmed_posted','unknown','paired')", &[])? {
+        let k = classify::memory_key(&s(&r, "narr"));
+        if k.is_empty() {
+            continue;
+        }
+        let dr = i(&r, "debit") > 0;
+        match groups.iter_mut().find(|g| g.0 == k && g.1 == dr) {
+            Some(g) => g.2.push(s(&r, "narr")),
+            None => groups.push((k, dr, vec![s(&r, "narr")])),
+        }
+    }
+    let mut made = 0;
+    for (k, dr, narrs) in groups {
+        let dir = if dr { "Dr" } else { "Cr" };
+        let key = format!("{k}|{dir}");
+        let exists: i64 = c.query_row("SELECT COUNT(*) FROM proposal WHERE key=?1", [&key], |r| r.get(0)).map_err(es)?;
+        if exists > 0 {
+            continue;
+        }
+        let tk = bankx::tokens(&narrs[0]);
+        let best = known.iter().filter(|x| x.1 == dr).map(|x| (bankx::jaccard(&tk, &x.0), x)).max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let pick = match best {
+            Some((sc, x)) if sc >= 0.5 => Some((x.2.clone(), x.3.clone(), "mined", format!("Like row #{} ({:.0}% of words shared)", x.4, sc * 100.0))),
+            _ => coa::keyword_ledger(&narrs[0], dr).map(|(l, kw)| (l, if dr { "Payment".to_string() } else { "Receipt".to_string() }, "library", format!("Chart library keyword {kw}"))),
+        };
+        if let Some((ledger, vtype, origin, basis)) = pick {
+            c.execute("INSERT INTO proposal(key,ledger,vtype,direction,support,overrides,status,ts,origin,basis) VALUES(?1,?2,?3,?4,?5,0,'open',?6,?7,?8)", params![key, ledger, vtype, dir, narrs.len() as i64, db::now(), origin, basis]).map_err(es)?;
+            made += 1;
         }
     }
     Ok(made)
@@ -598,6 +701,7 @@ fn build(app: &App, table: &str, id: i64) -> Result<Built, String> {
             cess: i(&r, "cess"),
             total: i(&r, "total"),
             ledger: s(&r, "ledger"),
+            plan: ledmap::plan_of(&r),
         };
         let (v, mut ck) = tally::build_doc(&d, &cfg);
         if let Some(l) = v3::locked(c, &d.doc_date) {
@@ -630,10 +734,15 @@ fn build(app: &App, table: &str, id: i64) -> Result<Built, String> {
     };
     if let Some(v) = &b.v {
         let cache = ledger_cache(c);
+        let auto = db::meta_get(c, "auto_masters") != "off";
         if !cache.is_empty() {
             for l in &v.legs {
                 if !cache.contains(&l.ledger.to_uppercase()) {
-                    b.errors.push(format!("Ledger '{}' is not in the Tally company (list fetched in S2)", l.ledger));
+                    if auto {
+                        b.warnings.push(format!("Ledger '{}' is not in the Tally list yet: it is created as a master before the voucher is posted", l.ledger));
+                    } else {
+                        b.errors.push(format!("Ledger '{}' is not in the Tally company (list fetched in S2)", l.ledger));
+                    }
                 }
             }
         }
@@ -676,6 +785,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
     let mut zoho: Vec<Value> = vec![];
     let mut tallies: HashMap<&'static str, i64> = HashMap::new();
     let mut results = vec![];
+    let mut last_file: Option<String> = None;
     let ttype = if target == "zoho" { "zoho" } else { "tally" };
     if target == "tally" {
         v3::backup(app, "before_post")?;
@@ -691,8 +801,158 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
     } else {
         None
     };
+    // build every voucher first, so the masters they need can be created before any entry is sent
+    let mut built: Vec<(i64, Built)> = vec![];
     for id in list {
-        let b = build(app, &table, id)?;
+        built.push((id, build(app, &table, id)?));
+    }
+    let auto_masters = db::meta_get(c, "auto_masters") != "off";
+    let mut masters_inner = String::new();
+    let mut masters_report: Vec<Value> = vec![];
+    let mut zoho_contacts: HashMap<String, (String, bool)> = HashMap::new();
+    if auto_masters && target != "zoho" {
+        let legs: Vec<String> = built.iter().filter_map(|x| x.1.v.as_ref()).flat_map(|v| v.legs.iter().map(|l| l.ledger.clone())).collect();
+        let mut have = masters::tally_have(c);
+        let mut fresh = false;
+        if target == "tally" && !legs.is_empty() {
+            match tally::ledgers(&host, &port, &company, db::meta_get(c, "tally_encoding") == "utf16") {
+                Ok(list) => {
+                    let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": "tally"});
+                    db::meta_set(c, "tally_ledgers", &v.to_string()).map_err(es)?;
+                    have = list.iter().map(|x| x.0.to_uppercase()).collect();
+                    fresh = true;
+                }
+                Err(e) if e.starts_with("CONNECT") => tally_down = true,
+                Err(_) => {}
+            }
+        }
+        if fresh || !have.is_empty() {
+            let (needs, bad) = masters::plan(c, &legs, &have)?;
+            for (_, b) in built.iter_mut() {
+                if let Some(v) = &b.v {
+                    let why: Vec<String> = v.legs.iter().filter_map(|l| bad.get(&l.ledger.to_uppercase()).cloned()).collect();
+                    if !why.is_empty() {
+                        b.errors.extend(why);
+                        b.v = None;
+                    }
+                }
+            }
+            if !needs.is_empty() {
+                let inner: String = needs.iter().map(masters::tally_xml).collect();
+                if target == "tally" && !tally_down {
+                    let env = tally::envelope_vouchers(&company, &inner);
+                    match tally::post_raw(&host, &port, &env, 60, db::meta_get(c, "tally_encoding") == "utf16") {
+                        Ok(raw) => {
+                            let r = tally::parse_resp(&raw);
+                            // read the list again: a master counts as created only when Tally lists it
+                            let now_have: std::collections::HashSet<String> = match tally::ledgers(&host, &port, &company, db::meta_get(c, "tally_encoding") == "utf16") {
+                                Ok(list) => {
+                                    let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": "tally"});
+                                    db::meta_set(c, "tally_ledgers", &v.to_string()).map_err(es)?;
+                                    list.iter().map(|x| x.0.to_uppercase()).collect()
+                                }
+                                Err(_) => std::collections::HashSet::new(),
+                            };
+                            for n in &needs {
+                                let ok = now_have.contains(&n.name.to_uppercase());
+                                let mut j = n.json();
+                                j["status"] = json!(if ok { "created" } else { "failed" });
+                                masters_report.push(j);
+                                if !ok {
+                                    let why = format!("Tally did not create master '{}' under {} ({})", n.name, n.group, if r.line_error.is_empty() { format!("errors {}", r.errors) } else { r.line_error.clone() });
+                                    for (_, b) in built.iter_mut() {
+                                        if b.v.as_ref().map(|v| v.legs.iter().any(|l| l.ledger.eq_ignore_ascii_case(&n.name))).unwrap_or(false) {
+                                            b.errors.push(why.clone());
+                                            b.v = None;
+                                        }
+                                    }
+                                }
+                            }
+                            db::audit(c, &app.actor, "masters.create", &format!("{} master(s) sent before vouchers: created {} altered {} errors {} {}", needs.len(), r.created, r.altered, r.errors, r.line_error)).map_err(es)?;
+                        }
+                        Err(e) if e.starts_with("CONNECT") => {
+                            tally_down = true;
+                            masters_inner = inner;
+                        }
+                        Err(e) => return Err(format!("Masters not sent; no voucher posted: {e}")),
+                    }
+                } else {
+                    masters_inner = inner;
+                }
+                if !masters_inner.is_empty() {
+                    for n in &needs {
+                        let mut j = n.json();
+                        j["status"] = json!("in file");
+                        masters_report.push(j);
+                    }
+                }
+            }
+        }
+    }
+    let mut zoho_live = zoho_live;
+    let mut zoho_masters: Vec<Value> = vec![];
+    if auto_masters && target == "zoho" {
+        let x = masters::ctx(c)?;
+        let mut seen = std::collections::HashSet::new();
+        let legs: Vec<String> = built.iter().filter_map(|x| x.1.v.as_ref()).flat_map(|v| v.legs.iter().map(|l| l.ledger.clone())).filter(|l| seen.insert(l.to_uppercase())).collect();
+        for l in legs {
+            let need = masters::need_for(&x, &l);
+            let fail = |built: &mut Vec<(i64, Built)>, why: String| {
+                for (_, b) in built.iter_mut() {
+                    if b.v.as_ref().map(|v| v.legs.iter().any(|g| g.ledger.eq_ignore_ascii_case(&l))).unwrap_or(false) {
+                        b.errors.push(why.clone());
+                        b.v = None;
+                    }
+                }
+            };
+            match (&mut zoho_live, need) {
+                (Some(z), Ok(n)) => {
+                    if let Some((vendor, g, st)) = &n.party {
+                        match z.ensure_contact(&n.name, *vendor, g, st) {
+                            Ok((cid, created)) => {
+                                zoho_contacts.insert(n.name.to_uppercase(), (cid, *vendor));
+                                if created {
+                                    let mut j = n.json();
+                                    j["status"] = json!("created");
+                                    masters_report.push(j);
+                                }
+                            }
+                            Err(e) => fail(&mut built, e),
+                        }
+                    } else if !z.has(&n.name) {
+                        let mut j = n.json();
+                        match z.create_account(&n.name, &n.zoho) {
+                            Ok(_) => j["status"] = json!("created"),
+                            Err(e) => {
+                                j["status"] = json!("failed");
+                                fail(&mut built, e);
+                            }
+                        }
+                        masters_report.push(j);
+                    }
+                }
+                (Some(z), Err(e)) => {
+                    if !z.has(&l) {
+                        fail(&mut built, e);
+                    }
+                }
+                (None, Ok(n)) => {
+                    let mut j = n.json();
+                    j["status"] = json!("in file");
+                    zoho_masters.push(j);
+                }
+                (None, Err(_)) => {}
+            }
+        }
+        if let Some(z) = &zoho_live {
+            let (names, types) = z.chart();
+            db::meta_set(c, "zoho_accounts", &json!({"ts": db::now(), "names": names, "types": types}).to_string()).map_err(es)?;
+        }
+        if !masters_report.is_empty() {
+            db::audit(c, &app.actor, "masters.zoho", &format!("{} account(s) or contact(s) created before journals", masters_report.iter().filter(|m| s(m, "status") == "created").count())).map_err(es)?;
+        }
+    }
+    for (id, b) in built {
         let (vt, amount) = b.v.as_ref().map(|v| (v.vtype.clone(), v.amount())).unwrap_or_default();
         let rec = |status: &str, cr: i64, al: i64, er: i64, resp: &str, xml_sha: &str, file: &str| -> Result<i64, String> {
             c.execute(
@@ -759,7 +1019,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
             "zoho" if zoho_live.is_some() => {
                 let z = zoho_live.as_ref().unwrap();
                 let zsha = db::sha256_hex(zoho_json(&v).to_string().as_bytes());
-                match z.post(&v) {
+                match z.post(&v, &zoho_contacts) {
                     Ok(jid) => {
                         let msg = format!("Zoho Books journal {jid} created");
                         rec("posted", 1, 0, 0, &msg, &zsha, "")?;
@@ -783,14 +1043,16 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
     if !batch_xml.is_empty() {
         let dir = app.outbox()?;
         let (fname, content) = if target == "zoho" {
-            (format!("zoho_journals_{table}_{stamp}.json"), serde_json::to_string_pretty(&json!({"journals": zoho})).map_err(es)?)
+            (format!("zoho_journals_{table}_{stamp}.json"), serde_json::to_string_pretty(&json!({"masters_to_create_first": zoho_masters, "journals": zoho})).map_err(es)?)
         } else {
-            let inner: String = batch_xml.iter().map(|x| x.2.to_xml()).collect();
+            // masters first, then vouchers, in one import file: TallyPrime reads it top to bottom
+            let inner: String = masters_inner.clone() + &batch_xml.iter().map(|x| x.2.to_xml()).collect::<String>();
             (format!("tally_{table}_{stamp}.xml"), tally::envelope_vouchers(&company, &inner))
         };
         std::fs::write(dir.join(&fname), content.as_bytes()).map_err(es)?;
+        last_file = Some(fname.clone());
         let file_sha = db::sha256_hex(content.as_bytes());
-        let why = if tally_down { format!("Tally not reachable at {host}:{port}; XML saved to the outbox for import") } else if target == "zoho" { "Zoho Books journal file written (live push needs the Zoho connection in S3)".into() } else { "XML file written for Tally import".into() };
+        let why = if tally_down { format!("Tally not reachable at {host}:{port}; XML saved to the outbox for import (Gateway of Tally > Import > Transactions){}", if masters_inner.is_empty() { String::new() } else { "; the file creates the missing masters first".into() }) } else if target == "zoho" { "Zoho Books journal file written (live push needs the Zoho connection in S3)".into() } else { "XML file written for Tally import".into() };
         for (id, xml_sha, v, b) in &batch_xml {
             c.execute(
                 "INSERT INTO posting(ts,actor,target,rec_table,rec_id,voucher_type,voucher_no,party,amount,idem_key,xml_sha256,status,created,altered,errors,response,file) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'exported',0,0,0,?12,?13)",
@@ -803,7 +1065,8 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
         *tallies.entry("exported").or_default() += batch_xml.len() as i64;
         db::audit(c, &app.actor, "export.file", &format!("{fname} sha256 {file_sha} vouchers {}", batch_xml.len())).map_err(es)?;
     }
-    Ok(json!({"results": results, "summary": tallies, "outbox": app.outbox()?.to_string_lossy()}))
+    let file = results.iter().find(|r| s(r, "status") == "exported").and(last_file);
+    Ok(json!({"results": results, "summary": tallies, "outbox": app.outbox()?.to_string_lossy(), "masters": masters_report, "file": file, "tally_down": tally_down}))
 }
 
 // ------------------------------------------------------------------ reconciliation
@@ -1300,7 +1563,7 @@ fn state(app: &App) -> Result<Value, String> {
     Ok(out)
 }
 
-const SETTABLE: &[&str] = &["client_name", "client_gstin", "fy", "tally_host", "tally_port", "tally_company", "tally_encoding", "led_sales", "led_purchase", "led_out_igst", "led_out_cgst", "led_out_sgst", "led_in_igst", "led_in_cgst", "led_in_sgst", "led_cess", "led_roundoff", "tol_value", "tol_days", "ai_mode", "ai_provider", "ai_model", "ai_endpoint", "accent", "theme", "library_rules", "zoho_org", "zoho_region", "zoho_client_id", "zoho_api_base", "zoho_accounts_base"];
+const SETTABLE: &[&str] = &["client_name", "client_gstin", "fy", "tally_host", "tally_port", "tally_company", "tally_encoding", "led_sales", "led_purchase", "led_out_igst", "led_out_cgst", "led_out_sgst", "led_in_igst", "led_in_cgst", "led_in_sgst", "led_cess", "led_roundoff", "tol_value", "tol_days", "ai_mode", "ai_provider", "ai_model", "ai_endpoint", "accent", "theme", "library_rules", "zoho_org", "zoho_region", "zoho_client_id", "zoho_api_base", "zoho_accounts_base", "books", "global_rules", "auto_masters"];
 
 fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, body: &[u8]) -> Result<Out, String> {
     let bj = || -> Result<Value, String> {
@@ -1404,7 +1667,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             let val = s(&b, "value").trim().to_string();
             let mut n = 0;
             for id in ids(&b) {
-                n += app.c()?.execute(&format!("UPDATE doc SET {field}=?1 WHERE id=?2 AND status NOT IN ('posted','exported','confirmed_posted','unknown','paired')"), params![val, id]).map_err(es)?;
+                n += app.c()?.execute(&format!("UPDATE doc SET {field}=?1{} WHERE id=?2 AND status NOT IN ('posted','exported','confirmed_posted','unknown','paired')", if field == "ledger" { ", ledmap=NULL" } else { "" }), params![val, id]).map_err(es)?;
             }
             app.audit("doc.edit", &format!("{field}={val} on {n} record(s) {:?}", ids(&b)))?;
             ok(json!({"updated": n}))
@@ -1480,7 +1743,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             let c = app.c()?;
             ok(json!({
                 "rules": qj(c, "SELECT r.*, (SELECT COUNT(*) FROM bank b WHERE b.rule_id=r.id) hits FROM rule r ORDER BY r.active DESC, r.priority, r.id", &[])?,
-                "proposals": qj(c, "SELECT * FROM proposal ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, support DESC", &[])?,
+                "proposals": proposal_preview(c)?,
                 "library": classify::LIBRARY.iter().map(|(p,l,v,d)| json!({"pattern": p, "ledger": l, "vtype": v, "direction": d})).collect::<Vec<_>>(),
                 "library_on": db::meta_get(c, "library_rules") == "on",
             }))
@@ -1521,28 +1784,33 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
         }
         ("POST", "/api/proposal/decide") => {
             let b = bj()?;
-            let c = app.c()?;
-            let id = i(&b, "id");
-            let act = s(&b, "action");
-            let p = qj(c, "SELECT * FROM proposal WHERE id=?1", &[&id])?.pop().ok_or("Proposal not found")?;
-            match act.as_str() {
-                "accept" => {
-                    c.execute("UPDATE proposal SET status='accepted' WHERE id=?1", [id]).map_err(es)?;
-                }
-                "reject" => {
-                    c.execute("UPDATE proposal SET status='rejected' WHERE id=?1", [id]).map_err(es)?;
-                }
-                "rule" => {
-                    let key = s(&p, "key");
-                    let pat = key.split('|').next().unwrap_or("");
-                    c.execute("INSERT INTO rule(pattern,ledger,vtype,direction,priority,origin,created) VALUES(?1,?2,?3,?4,50,'learned',?5)", params![pat, s(&p, "ledger"), s(&p, "vtype"), s(&p, "direction"), db::now()]).map_err(es)?;
-                    c.execute("UPDATE proposal SET status='promoted' WHERE id=?1", [id]).map_err(es)?;
-                }
-                _ => return Err("Unknown action".into()),
-            }
-            app.audit(&format!("proposal.{act}"), &format!("{} -> {} ({} support, {} overrides)", s(&p, "key"), s(&p, "ledger"), i(&p, "support"), i(&p, "overrides")))?;
+            decide_proposal(app, i(&b, "id"), &s(&b, "action"))?;
             let n = reclassify(app)?;
             ok(json!({"reclassified": n}))
+        }
+        ("POST", "/api/proposals/bulk") => {
+            let b = bj()?;
+            let act = s(&b, "action");
+            let list = ids(&b);
+            if list.is_empty() {
+                return Err("Select at least one proposal".into());
+            }
+            let mut done = 0;
+            let mut skipped = vec![];
+            for id in &list {
+                match decide_proposal(app, *id, &act) {
+                    Ok(()) => done += 1,
+                    Err(e) => skipped.push(json!({"id": id, "reason": e})),
+                }
+            }
+            app.audit("proposal.bulk", &format!("{act}: {done} decided, {} skipped", skipped.len()))?;
+            let n = reclassify(app)?;
+            ok(json!({"decided": done, "skipped": skipped, "reclassified": n}))
+        }
+        ("POST", "/api/proposals/mine") => {
+            let n = mine_proposals(app.c()?)?;
+            app.audit("proposal.mine", &format!("{n} proposal(s) from Suspense groups"))?;
+            ok(json!({"made": n}))
         }
         ("POST", "/api/recon/run") => ok(recon_run(app)?),
         ("GET", "/api/recon") => {
@@ -1591,6 +1859,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             let list = tally::ledgers(&h, &p, &app.company(), db::meta_get(c, "tally_encoding") == "utf16").map_err(|e| format!("Could not fetch ledgers: {}", e.trim_start_matches("CONNECT: ")))?;
             let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>()});
             db::meta_set(c, "tally_ledgers", &v.to_string()).map_err(es)?;
+            db::meta_set(c, "books", "tally").map_err(es)?;
             app.audit("tally.ledgers", &format!("{} ledgers fetched from {}", list.len(), app.company()))?;
             ok(json!({"n": list.len()}))
         }
@@ -1696,6 +1965,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             ok(json!({}))
         }
         _ if path.starts_with("/api/route") || path.starts_with("/api/portal/") => portal::route(app, method, path, body),
+        _ if v5::handles(path) => v5::route(app, method, path, q, body),
         _ => v3::route(app, method, path, q, body),
     }
 }
@@ -1842,6 +2112,7 @@ fn main() {
     let dir = data_dir();
     std::fs::create_dir_all(dir.join("clients")).expect("cannot create the data folder");
     db::set_key(&machine_key(&dir));
+    firm::set_dir(dir.clone());
     let actor = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_else(|_| "user".into());
 
     // one instance per user: if one is running, bring its window up and leave

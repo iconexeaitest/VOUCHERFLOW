@@ -28,7 +28,10 @@ AREAS = [
   ("Party masters with GSTIN, state and bill-wise details", B, "New in 0.3.0; outbox XML when Tally is offline"),
   ("Read-back of each voucher from Tally after posting", B, "New in 0.3.0; also resolves unknown results"),
   ("Zoho Books journal file export", B, ""),
-  ("Zoho Books API (OAuth, .in region)", B, "New in 0.3.0; tested on a stand-in, not a live Zoho org"),
+  ("Zoho Books API (OAuth, .in region)", B, "New in 0.3.0; 0.5.0 posts party lines to receivables or payables with the contact; tested on a stand-in, not a live Zoho org"),
+  ("Rate-wise bulk ledger map for sales and purchases, with rate-wise tax ledgers", B, "New in 0.5.0: P5; local, inter-state and export; one line per rate on a two-rate invoice; firm templates"),
+  ("Masters before entries: missing ledgers created first in Tally (with GST details) and in Zoho (accounts and contacts)", B, "New in 0.5.0; group from C3, party, role, bank or the chart library, else the voucher is blocked"),
+  ("XML import file when Tally does not answer; Tally ledger list read from an exported XML", B, "New in 0.5.0: masters first in the file; Save XML file in the result; C3 import"),
   ("Proof against a real TallyPrime company", P, "Your live test with client data; kit in docs/08"),
  ]),
  ("M2 · GSTR-2B reconciliation", [
@@ -62,6 +65,9 @@ AREAS = [
   ("Corrections to proposals (3 or more, 80% agreement) to approval in L2", B, ""),
   ("L4 Learner health: coverage, replay test, precision per rule, conflicts", B, ""),
   ("Rule library, opt-in per client", B, ""),
+  ("Bulk rule proposals for Suspense groups; bulk approve, rule, global rule or reject", B, "New in 0.5.0: L2; nearest classified row or chart-library keyword; preview of rows covered"),
+  ("Global and client-specific rules", B, "New in 0.5.0: L5; encrypted firm store; off per client until switched on; client rules and memory first; per-client opt-out, share and adopt"),
+  ("Ledger suggestions from learning, the books and a chart library", B, "New in 0.5.0: about 400 standard ledgers with Tally group and Zoho account type; suggestion test in L4"),
   ("Similarity worker, extra features, rule ageing, split proposals", B, "New in 0.4.0: splits by ledger and cost centre, split rules, split proposals in L2"),
   ("Model worker (cloud or local LLM, masked)", B, "New in 0.3.0; masked prompt, ledger allow-list, person confirms, every call logged"),
   ("AI governance controls shown in S4", B, ""),
@@ -70,25 +76,25 @@ AREAS = [
   ("R1 to R15 on screen and in XLSX: Arial 14/12 pt, client, user, time, chain head", B, "R11 to R15 new in 0.3.0"),
   ("H1 Help in ASD-STE100 wording; F1 per screen", B, "Topics for R11 to R15 and S5 added"),
   ("PDF summary of reports", B, "Export PDF on every report"),
-  ("41 unit, property and golden tests; clippy clean", B, ""),
-  ("API scenario and browser (Playwright) tests", B, "84 API checks and a screen walk, in tests/"),
+  ("52 unit, property and golden tests; clippy clean", B, ""),
+  ("API scenario and browser (Playwright) tests", B, "130 API checks and a 39-screen walk, in tests/"),
   ("Property tests, golden XML in a real Tally, frozen 1,000-line bank set", P, "Property and frozen set built; golden XML proved in your live Tally test"),
  ]),
 ]
 NEXT = [
- ("0.4.x", "Your live test", "Run the Tauri build on Windows with live data and a TallyPrime company. Keep the recovery key. First live walk of the automated portal session (edit portal_recipe.json if a page differs). Fix what your Notepad feedback lists."),
- ("0.5", "Release hygiene", "Code signing with the firm's certificate; updater once a release host is chosen; automatic inbox watching if wanted."),
+ ("0.5.0 beta 1", "Your live test", "Run the beta on Windows with live data and a TallyPrime company. Keep the recovery key. Check the masters it creates (groups, GST duty heads) and the rate-wise vouchers in the Day Book. First live walk of the automated portal session. Note what to fix."),
+ ("0.5.0", "Release hygiene", "Code signing with the firm's certificate; updater once a release host is chosen; automatic inbox watching if wanted."),
  ("1.0", "Release", "Roles by Windows login; reviewer sign-off on two anonymised client periods."),
 ]
 import json, sys, collections
 def counts(items): c=collections.Counter(s for _,s,_ in items); return c[B],c[P],c[N]
 allitems=[i for _,its in AREAS for i in its]; tb,tp,tn=counts(allitems)
 md=[]
-md.append("# 07 · Build status at version 0.4.0\n")
-md.append("Status date: 16-12-2026. Branch `claude/stoic-sagan-4bo00z`. Measured against the v1.0 plan in [01](01_Evaluation_and_Build_Plan.md), with the v2 items in [05](05_Tally_Integration_v2.md) and [06](06_Internal_Agent_Framework.md).\n")
+md.append("# 07 · Build status at version 0.5.0 beta 1\n")
+md.append("Status date: 17-12-2026. Branch `claude/stoic-sagan-4bo00z`. Measured against the v1.0 plan in [01](01_Evaluation_and_Build_Plan.md), with the v2 items in [05](05_Tally_Integration_v2.md) and [06](06_Internal_Agent_Framework.md).\n")
 md.append("## 1. Answer first\n")
-md.append(f"All four modules work end to end at their core: import, check, post and report. Of {len(allitems)} plan items, **{tb} are built, {tp} are partial and {tn} {"is" if tn==1 else "are"} not started**. Version 0.4.0 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.\n")
-md.append("Two facts limit what 0.4.0 proves:\n\n- Posting was tested against a stand-in Tally server, not a real TallyPrime company.\n- The Windows .exe was built and checked here but not run on Windows. Your test is the first run.\n")
+md.append(f"All four modules work end to end at their core: import, check, post and report. Of {len(allitems)} plan items, **{tb} are built, {tp} are partial and {tn} {"is" if tn==1 else "are"} not started**. Version 0.5.0 beta 1 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.\n")
+md.append("Two facts limit what 0.5.0 beta 1 proves:\n\n- Posting was tested against a stand-in Tally server, not a real TallyPrime company.\n- The Windows .exe was built and checked here but not run on Windows. Your test is the first run.\n")
 md.append("## 2. Summary by area\n\n| Area | Built | Partial | Not started |\n|---|---:|---:|---:|")
 for a,its in AREAS:
     b,p,n=counts(its); md.append(f"| {a} | {b} | {p} | {n} |")
@@ -98,7 +104,8 @@ for a,its in AREAS:
     md.append(f"### {a}\n\n| Item | Status | Note |\n|---|---|---|")
     for it,s,note in its: md.append(f"| {it} | {s} | {note} |")
     md.append("")
-md.append("## 4. What changed in 0.4.0\n\n- Tauri 2 desktop window (WebView2); no console window; Edge fallback.\n- SQLCipher encryption of every workspace and backup; key in Windows Credential Manager; recovery key in S5; bring a workspace from another PC in C1; plain files from 0.3.0 encrypted on first open.\n- OCR of scanned bank statements (PDF, PNG, JPEG) on the PC with the open-source ocrs engine.\n- B4 bank formats: define the columns of any bank, including Amount with Dr/Cr and month-first dates.\n- Split entries: one bank row across ledgers and cost centres (divisions); split rules; split proposals in L2; R4 and R10 show split ledgers.\n\n0.3.0 added the GST papers R11 to R13, bank flags and BRS (R14, R15), Tally read-back and party masters, the Zoho API, AI suggestions and S5 sign-off.\n")
+md.append("## 4. What changed in 0.5.0 beta 1\n\n- L2: bulk proposals for every Suspense group, from the nearest classified row or the chart library; bulk decisions.\n- L5: global rules in an encrypted firm store, opt-in per client, with per-client opt-out; L1 shares a client rule with the firm.\n- Ledger suggestions in every ledger box: learning first, then the books, then about 400 standard ledgers with Tally group and Zoho account type. L4 scores the suggester.\n- P5: rate-wise ledger map for sales and purchases, with rate-wise tax ledgers and firm templates.\n- Masters before entries in Tally and Zoho; XML import file with masters first when Tally does not answer; Tally ledger list from an XML export.\n")
+md.append("## 4a. What changed in 0.4.0\n\n- Tauri 2 desktop window (WebView2); no console window; Edge fallback.\n- SQLCipher encryption of every workspace and backup; key in Windows Credential Manager; recovery key in S5; bring a workspace from another PC in C1; plain files from 0.3.0 encrypted on first open.\n- OCR of scanned bank statements (PDF, PNG, JPEG) on the PC with the open-source ocrs engine.\n- B4 bank formats: define the columns of any bank, including Amount with Dr/Cr and month-first dates.\n- Split entries: one bank row across ledgers and cost centres (divisions); split rules; split proposals in L2; R4 and R10 show split ledgers.\n\n0.3.0 added the GST papers R11 to R13, bank flags and BRS (R14, R15), Tally read-back and party masters, the Zoho API, AI suggestions and S5 sign-off.\n")
 md.append("## 5. Next releases\n\n| Version | Focus | Scope |\n|---|---|---|")
 for v,f,sc in NEXT: md.append(f"| {v} | {f} | {sc} |")
 md.append("\nThe order puts proof against real Tally first, because every module posts through it. No week estimates are given here; they follow the Tally proof in 0.3.\n")
