@@ -39,6 +39,7 @@ The four modules:
   - `ui_test.js`: 39 screens and the 0.5 actions, Playwright.
   - Stand-ins: `faketally.py`, `fakeservices.py`, `fakeportal.py`.
 - `docs/`:
+  - `docs/study/`: codebase study library, parts 0–7; `python3 docs/study/verify_study.py` checks its code boxes against the code after any change.
   - Numbered docs 01–11. Doc 10 explains every Rust and Python component; doc 11 sets VoucherFlow against other Tally automation tools.
   - `guide_src/` builds docs 07 and `VoucherFlow_Guide.html`. Run `python3 docs/guide_src/build.py` from the repository root.
 - `prototype/dist/` (not in git): `VoucherFlow.exe`, `WebView2Loader.dll`, `sbom.cdx.json`, `VoucherFlow-0.5.0-beta.1-setup.exe`, `VoucherFlow-0.5.0-beta.1-win64.zip`.
