@@ -91,15 +91,6 @@ pub fn envelope_vouchers(company: &str, inner: &str) -> String {
     )
 }
 
-pub fn ledger_master_xml(name: &str, parent: &str, gstin: &str) -> String {
-    let g = if gstin.is_empty() { String::new() } else { format!("<PARTYGSTIN>{}</PARTYGSTIN>", xe(gstin)) };
-    format!(
-        "<LEDGER NAME=\"{n}\" ACTION=\"Create\"><NAME.LIST><NAME>{n}</NAME></NAME.LIST><PARENT>{p}</PARENT><ISBILLWISEON>Yes</ISBILLWISEON>{g}</LEDGER>",
-        n = xe(name),
-        p = xe(parent)
-    )
-}
-
 /// GST state names by GSTIN state code, as TallyPrime spells them.
 pub fn state_name(code: &str) -> &'static str {
     match code {

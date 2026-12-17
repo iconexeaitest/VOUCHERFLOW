@@ -210,7 +210,7 @@ fn session_view() -> Value {
 // ------------------------------------------------------------------ portal inbox
 
 fn inbox(app: &App) -> PathBuf {
-    app.dir.join("portal_inbox").join(app.file.trim_end_matches(".vfw"))
+    app.client_root().join("portal_inbox").join(app.file.trim_end_matches(".vfw"))
 }
 fn inbox_files(app: &App) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(inbox(app))

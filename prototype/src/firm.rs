@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS grule(
 CREATE TABLE IF NOT EXISTS gmap(
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, rate TEXT NOT NULL, supply TEXT NOT NULL, ledger TEXT NOT NULL,
   led_igst TEXT, led_cgst TEXT, led_sgst TEXT, led_cess TEXT, updated TEXT, UNIQUE(kind, rate, supply));
+CREATE TABLE IF NOT EXISTS bprof(
+  id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, bank TEXT NOT NULL, kind TEXT NOT NULL, fingerprint TEXT NOT NULL,
+  rows INTEGER, uses INTEGER NOT NULL DEFAULT 1, first_file TEXT, created TEXT, last_used TEXT);
 CREATE TABLE IF NOT EXISTS glog(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 ";
 
@@ -195,4 +198,87 @@ pub fn save_template(app: &App, kind: &str, rows: &[Value]) -> Result<usize, Str
     }
     log(app, &f, "map.template", &format!("{} {kind} mapping line(s) saved as the firm template", rows.len()))?;
     Ok(rows.len())
+}
+
+// ---------------------------------------------------------------- bank statement profiles
+
+/// Banks by the words on their statements, longest names first so INDIAN OVERSEAS is not read as INDIAN BANK.
+const BANKS: &[(&str, &str)] = &[
+    ("INDIAN OVERSEAS", "IOB"), ("CANARA", "CB"), ("STATE BANK OF INDIA", "SBI"), ("BANK OF BARODA", "BOB"), ("BANK OF INDIA", "BOI"),
+    ("PUNJAB NATIONAL", "PNB"), ("UNION BANK", "UBI"), ("CENTRAL BANK", "CBI"), ("INDIAN BANK", "IB"), ("KARUR VYSYA", "KVB"),
+    ("CITY UNION", "CUB"), ("TAMILNAD MERCANTILE", "TMB"), ("SOUTH INDIAN BANK", "SIB"), ("FEDERAL BANK", "FED"), ("INDUSIND", "IIB"),
+    ("KOTAK", "KOTAK"), ("HDFC", "HDFC"), ("ICICI", "ICICI"), ("AXIS", "AXIS"), ("YES BANK", "YES"), ("IDFC", "IDFC"), ("IDBI", "IDBI"),
+    ("BANDHAN", "BANDHAN"), ("RBL", "RBL"), ("DBS", "DBS"), ("SBI", "SBI"), ("EQUITAS", "EQUITAS"), ("UJJIVAN", "UJJIVAN"),
+];
+
+/// Bank code from the first lines of the statement, else from the account name, else "BANK".
+/// Only the lines above the column headings are read: narrations below carry UPI handles such as
+/// "okaxis" or "oksbi" that name the payer's bank, not this statement's bank.
+pub fn bank_code(text: &str, account: &str) -> String {
+    let fp = fingerprint(text);
+    let lines: Vec<&str> = text.lines().take(40).take_while(|l| fp.is_empty() || fingerprint(l) != fp).collect();
+    let head = crate::classify::clean(&lines.join(" "));
+    let acc = crate::classify::clean(account);
+    for src in [&head, &acc] {
+        if let Some((_, c)) = BANKS.iter().find(|(w, _)| crate::classify::matches(w, src)) {
+            return c.to_string();
+        }
+    }
+    acc.split_whitespace().next().map(|w| w.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect::<String>()).filter(|w| w.len() >= 2).unwrap_or_else(|| "BANK".into())
+}
+
+const HEAD_WORDS: &[&str] = &["DATE", "NARRATION", "PARTICULARS", "DESCRIPTION", "DETAILS", "REMARKS", "DEPOSIT", "DEPOSITS", "WITHDRAWAL", "WITHDRAWALS", "DEBIT", "CREDIT", "BALANCE", "CHQ", "CHEQUE", "REF", "VALUE", "AMOUNT", "DR", "CR", "TXN", "TRANSACTION"];
+
+/// The column-heading line of a statement, as its heading words in order. Empty when none is found.
+pub fn fingerprint(text: &str) -> String {
+    for l in text.lines().take(80) {
+        let words: Vec<String> = crate::classify::clean(l).split(' ').filter(|w| HEAD_WORDS.contains(w)).map(String::from).collect();
+        if words.len() >= 3 && words.iter().any(|w| w == "DATE") {
+            return words.join(" ");
+        }
+    }
+    String::new()
+}
+
+/// After a bank import: a statement whose balance carries row to row teaches its layout as a profile
+/// (`<BANK>_BKST_V<n>`). The same layout later is recognised by name; a new layout of the same bank gets
+/// the next version. Returns a note for the import register.
+pub fn learn_profile(app: &App, text: &str, account: &str, kind: &str, file: &str, rows: usize, clean_read: bool) -> Option<String> {
+    let fp = fingerprint(text);
+    if fp.is_empty() {
+        return None;
+    }
+    let bank = bank_code(text, account);
+    let f = open().ok()?;
+    let known: Option<(i64, String)> = f.query_row("SELECT id, name FROM bprof WHERE bank=?1 AND kind=?2 AND fingerprint=?3", params![bank, kind, fp], |r| Ok((r.get(0)?, r.get(1)?))).ok();
+    if !clean_read {
+        return known.map(|(_, n)| format!("Layout of statement profile {n}, but the balance does not carry: check the rows before posting"));
+    }
+    if let Some((id, n)) = known {
+        f.execute("UPDATE bprof SET uses=uses+1, last_used=?1 WHERE id=?2", params![db::now(), id]).ok()?;
+        return Some(format!("Recognised as statement profile {n}"));
+    }
+    let v: i64 = f.query_row("SELECT COUNT(*) FROM bprof WHERE bank=?1", [&bank], |r| r.get(0)).unwrap_or(0) + 1;
+    let name = format!("{bank}_BKST_V{v}");
+    f.execute("INSERT INTO bprof(name,bank,kind,fingerprint,rows,uses,first_file,created,last_used) VALUES(?1,?2,?3,?4,?5,1,?6,?7,?7)", params![name, bank, kind, fp, rows as i64, file, db::now()]).ok()?;
+    log(app, &f, "profile.add", &format!("{name}: {kind} statement read cleanly ({rows} rows, balance carries); headings {fp}")).ok()?;
+    Some(format!("New statement format saved as profile {name}"))
+}
+
+pub fn profiles() -> Result<Vec<Value>, String> {
+    qj(&open()?, "SELECT * FROM bprof ORDER BY bank, name", &[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bank_codes_and_headings() {
+        assert_eq!(bank_code("CANARA BANK\nStatement of account", "Current a/c"), "CB");
+        assert_eq!(bank_code("Indian Overseas Bank, Anna Salai", ""), "IOB");
+        assert_eq!(bank_code("statement", "Karur Bank CA 2207"), "KARUR");
+        assert_eq!(bank_code("Date,Narration,Withdrawal,Deposit,Balance\n08/04/2026,UPI/88990011/R SELVAM/okaxis,7500.00,,92500.00", "Karur Bank CA 9911"), "KARUR");
+        assert_eq!(fingerprint("Account 1234\nTxn Date | Value Date | Description | Debit | Credit | Balance\n01-04-2026 ..."), "TXN DATE VALUE DATE DESCRIPTION DEBIT CREDIT BALANCE");
+        assert_eq!(fingerprint("no headings here"), "");
+    }
 }

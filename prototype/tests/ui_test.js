@@ -19,8 +19,9 @@ const SHOTS = process.argv[2] || '';
     await p.click(`.ri[data-go="${id}"]`);
     await p.waitForTimeout(450);
     const title = await p.$eval('.main', m => m.innerText.slice(0, 60)).catch(() => '');
-    if (!title.trim()) errs.push(`${id}: empty screen`); else ok++;
-    if (SHOTS && ['C1', 'C2', 'C3', 'B1', 'B4', 'L2', 'L5', 'P5', 'S5', 'R11', 'R12', 'R13', 'R14', 'R15'].includes(id))
+    const bad = await p.$eval('.main', m => { const e = m.querySelector('.msg.err'); return e && m.querySelector('.pagebody') && m.querySelectorAll('.pagebody > *').length === 1 ? e.innerText : ''; }).catch(() => '');
+    if (!title.trim()) errs.push(`${id}: empty screen`); else if (bad) errs.push(`${id}: screen failed: ${bad}`); else ok++;
+    if (SHOTS && ['C1', 'C2', 'C3', 'B1', 'B2', 'Q1', 'B4', 'L2', 'L5', 'P5', 'S5', 'R11', 'R12', 'R13', 'R14', 'R15'].includes(id))
       await p.screenshot({ path: `${SHOTS}/app_${id}.png` });
   }
   // A few v3 actions that need no outside service.
@@ -71,6 +72,17 @@ const SHOTS = process.argv[2] || '';
   await p.fill('#rl', 'electric'); await p.waitForTimeout(900);
   const opts = await p.$$eval('#ledl option', o => o.map(x => x.value));
   if (!opts.includes('Electricity Charges')) errs.push('L1: no ledger suggestion for "electric"');
+  // B1: filter, rule from filter (auto code U....)
+  await p.click('.ri[data-go="B1"]'); await p.waitForTimeout(600);
+  await p.fill('.gfilt input', 'interest'); await p.waitForTimeout(500);
+  const shown = await p.$eval('.gfilt span', x => x.textContent);
+  if (!/match/.test(shown)) errs.push('B1: filter shows no match count');
+  await p.click('#rff'); await p.waitForTimeout(600);
+  if (!(await p.$('.dlg [data-f="pattern"]'))) errs.push('B1: rule-from-filter dialog did not open');
+  else { await p.fill('.dlg [data-f="ledger"]', 'Bank Interest'); await p.click('.dlg .ft button.pri'); await p.waitForTimeout(900);
+    await p.click('.ri[data-go="L1"]'); await p.waitForTimeout(500);
+    const codes = await p.$$eval('td.mono', t => t.map(x => x.textContent)); if (!codes.some(c => /^U\d{4}$/.test(c))) errs.push('L1: no U-coded rule'); else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_L1_codes.png` }); }
+  await p.fill('.gfilt input', '').catch(() => {});
   await p.click('.ri[data-go="C3"]'); await p.waitForTimeout(700);
   if (!(await p.$('#bk')) || !(await p.$('#am'))) errs.push('C3: books and masters panel missing');
   await b.close();

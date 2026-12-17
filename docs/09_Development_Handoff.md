@@ -23,7 +23,7 @@ The four modules:
 | 0.4.0 | e3c71c2 | Auditor flags cite the Income-tax Act, 2025, with the 1961 section in brackets (`src/itref.rs`). The TDS keys include contractors, professional fees at 10% and 2%, rent, and commission. |
 | 0.4.0 | 585434d | S1 data route: an office switch (OFF by default) and a route per client (manual / GSP API / automated portal session), mirroring ARW in principle (`src/portal.rs`) |
 | 0.4.0 | 904e9ca | This handoff note |
-| 0.5.0 beta 1 | see `git log` | Bulk proposals for Suspense (L2); global and client rules (L5, `firm.rs`); ledger suggestions and the chart library (`coa.rs`, `coa_data.rs`); rate-wise ledger map (P5, `ledmap.rs`); masters before entries in Tally and Zoho, XML with masters first when Tally does not answer, Tally masters XML import (`masters.rs`, `v5.rs`); doc 10 on Rust and Python components |
+| 0.5.0 beta 1 | see `git log` | Bulk proposals for Suspense (L2); global and client rules (L5, `firm.rs`); ledger suggestions and the chart library (`coa.rs`, `coa_data.rs`); rate-wise ledger map (P5, `ledmap.rs`); masters before entries in Tally and Zoho, XML with masters first when Tally does not answer, Tally masters XML import (`masters.rs`, `v5.rs`); doc 10 on Rust and Python components. Second batch: filter on every list, rule from filter, rule codes U0001/G0001; B2 new ledger; statement profiles (`firm.rs`); client reply to ledger (Q1); returns into books (C2); data folder beside the program or any pasted folder, per-client folders; code audit; doc 11 positioning |
 
 ## 3. Layout
 
@@ -35,11 +35,11 @@ The four modules:
   - Other modules: `tally.rs`, `parse.rs`, `gst.rs`, `recon.rs`, `bankx.rs`, `split.rs`, `ocr.rs`, `pdfbank.rs`, `itref.rs`, `portal.rs`, `ai.rs`, `cred.rs`, `report.rs`.
 - `prototype/ui/index.html`: the whole UI, embedded at build time. Screens follow the index C, P, B, Q, L, S, R, H.
 - `prototype/tests/`:
-  - `api_test.py`: 130 checks (29 new in 0.5, in `run_v5`). Needs pip `sqlcipher3-binary` and `openpyxl`.
+  - `api_test.py`: 136 checks (35 new in 0.5, in `run_v5` and `run_v5b`). Needs pip `sqlcipher3-binary` and `openpyxl`.
   - `ui_test.js`: 39 screens and the 0.5 actions, Playwright.
   - Stand-ins: `faketally.py`, `fakeservices.py`, `fakeportal.py`.
 - `docs/`:
-  - Numbered docs 01–10. Doc 10 explains every Rust and Python component.
+  - Numbered docs 01–11. Doc 10 explains every Rust and Python component; doc 11 sets VoucherFlow against other Tally automation tools.
   - `guide_src/` builds docs 07 and `VoucherFlow_Guide.html`. Run `python3 docs/guide_src/build.py` from the repository root.
 - `prototype/dist/` (not in git): `VoucherFlow.exe`, `WebView2Loader.dll`, `sbom.cdx.json`, `VoucherFlow-0.5.0-beta.1-setup.exe`, `VoucherFlow-0.5.0-beta.1-win64.zip`.
 
@@ -69,7 +69,7 @@ The portable zip is packed by a short Python script. It contains:
 
 ## 5. Status
 
-- **Plan items:** 60 of 65 built, 5 partial. Unit tests: 52.
+- **Plan items:** 64 of 69 built, 5 partial. Unit tests: 53.
 - **Open items:**
   - Live proof in a real TallyPrime company. The user will run it with live data; see doc 08.
   - First live walk of the automated portal session. It was tested only against `tests/fakeportal.py`. If a portal page differs, edit `portal_recipe.json` in the data folder.
@@ -83,6 +83,7 @@ The portable zip is packed by a short Python script. It contains:
 ## 6. Standing rules
 
 - **Personal data:** no user name, email or firm name in code or docs. Demo data is fictional (Kaveri Spinning Mills). Client data is personal data under the DPDP Act.
+- **Data folder:** order is VF_DATA, then `VoucherFlow.json` beside the exe, then the 0.4 folder in %LOCALAPPDATA% if it has clients, then `data` beside the exe. Per-client folders are listed in `client_folders.json` in the data folder.
 - **Secrets:** keys go to Windows Credential Manager, never to files. On other systems the workspace key is the dev file `.dbkey`.
 - **Reference code:** TFP, ARW and FlowStat are for principles only; never copy their code.
 - **GST portal automation:**

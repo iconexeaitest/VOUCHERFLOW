@@ -165,7 +165,6 @@ def run(data):
     check(sp.get("lines") == 2 and sp.get("proposed") == 1, "three equal splits create a split proposal", sp)
     sr = call("/api/split_rules")
     check(any(x["status"] == "open" and x["support"] == 3 for x in sr), "split proposal waits in L2 with support 3", sr)
-    call("/api/tally/create_ledgers", {"names": ["Co-op CA 77"], "parent": "Bank Accounts"}); call("/api/tally/ledgers", {})
     pr = call("/api/post", {"table": "bank", "ids": [coop[0]["id"]], "target": "tally"})
     log = open(os.path.join(WORK, "tally_log.txt")).read()
     check(pr.get("summary", {}).get("posted") == 1 and "<COSTCENTREALLOCATIONS.LIST><NAME>Spinning</NAME>" in log, "split voucher posted with one line per cost centre", pr)
@@ -476,6 +475,43 @@ def run_v5(data):
           "Zoho: missing accounts created with account types before journals", (zt, zp.get("summary"), [r_["message"] for r_ in zp.get("results", [])][:3], zm))
     check(any(c_.get("gst_no") == "33AAGFG1102N1ZR" and c_.get("contact_type") == "customer" for c_ in cts) and any(l_.get("customer_id") for l_ in js[-1]["line_items"]), "Zoho: parties created as contacts; journal party line carries the contact", (cts[:2], js[-1] if js else None))
     check(call("/api/state")["meta"]["books"] == "zoho", "a Zoho sign-in switches suggestions to Zoho account types")
+    run_v5b(data)
+
+def run_v5b(data):
+    """0.5 beta 1, second batch: rule codes, statement profiles, client reply -> ledger, GSTR-2B into books, client folders."""
+    rs = call("/api/rule/save", {"pattern": "KAMATCHI", "ledger": "Freight Outward", "vtype": "Payment", "direction": "Dr"})
+    check(str(rs.get("code", "")).startswith("U") and len(rs["code"]) == 5 and all(r_.get("code") for r_ in call("/api/rules")["rules"]), "rules get automatic codes U0001, U0002, ...", rs)
+    bank2 = b"Date,Narration,Withdrawal,Deposit,Balance\n08/04/2026,UPI/88990011/R SELVAM/okaxis,7500.00,,92500.00\n"
+    im = imp("trm_bank2.csv", bank2, kind="bank", account="Karur Bank CA 9911")
+    prof = [p_["name"] for p_ in call("/api/bank/profiles")]
+    check("KARUR_BKST_V1" in prof and any("Recognised as statement profile KARUR_BKST_V1" in n_ for n_ in im.get("notes", [])), "clean statement saved as a bank profile and recognised on the next import", (prof, im.get("notes")))
+    acc2 = "/api/bank?account=" + urllib.parse.quote("Karur Bank CA 9911")
+    sel = next(r_ for r_ in call(acc2)["rows"] if "SELVAM" in r_["narr"])
+    call("/api/query/add", {"source": "B1", "ref_id": sel["id"], "txn_date": sel["txn_date"], "amount": sel["debit"], "text": "Who is R Selvam and what was this payment for?"})
+    q = [q_ for q_ in call("/api/queries") if q_["ref_id"] == sel["id"]][-1]
+    call("/api/query/set", {"id": q["id"], "status": "answered", "reply": "Electricity bill of the factory paid through our supervisor"})
+    q = next(q_ for q_ in call("/api/queries") if q_["id"] == q["id"])
+    sug = json.loads(q.get("suggest") or "[]")
+    ap = call("/api/query/apply", {"id": q["id"], "ledger": sug[0]["name"] if sug else "Electricity Charges"})
+    row = next(r_ for r_ in call(acc2)["rows"] if r_["id"] == sel["id"])
+    q2 = next(q_ for q_ in call("/api/queries") if q_["id"] == q["id"])
+    check(sug and sug[0]["name"] == "Electricity Charges" and ap.get("updated") == 1 and row["ledger"] == "Electricity Charges" and row["basis"] == "User" and q2["status"] == "closed",
+          "client reply gives a ledger suggestion; applied to the bank row and the query closed", (sug[:2], ap, row["ledger"]))
+    imp("gstr2b_042026.json", open(os.path.join(HERE, "..", "samples", "gstr2b_042026.json"), "rb").read())
+    st = call("/api/books/status")
+    b1 = call("/api/books/from_2b", {"itc_only": True}); b2 = call("/api/books/from_2b", {"itc_only": True})
+    vias = [d_ for d_ in call("/api/docs?kind=purchase") if d_.get("via") == "gstr2b"]
+    check(st.get("b2b", 0) > 0 and b1.get("booked") == st.get("b2b_open") and b1["booked"] > 0 and b2.get("booked") == 0 and len(vias) == b1["booked"] and st.get("g1_sales", -1) >= 0,
+          "GSTR-2B invoices booked as purchases once, with their source marked", (st, b1, b2))
+    folder = tempfile.mkdtemp(prefix="vf_synced_")
+    w = call("/api/client/create", {"name": "Synced Folder Client", "fy": "2026-27", "folder": folder})
+    call("/api/backup/now", {})
+    s_ = call("/api/state")
+    me = next((c_ for c_ in s_["clients"] if c_["file"] == w.get("file")), {})
+    check(os.path.exists(os.path.join(folder, w.get("file", "x"))) and me.get("folder") == folder and s_.get("client_dir") == folder and os.path.isdir(os.path.join(folder, "backups")),
+          "client created in its own folder; its backups are kept there", (w, me, s_.get("client_dir")))
+    x = call("/api/datafolder", {"path": "relative/path"})
+    check("error" in x, "a data folder must be a full path to a writable folder", x)
 
 if __name__ == "__main__":
     main()

@@ -132,8 +132,22 @@ impl App {
     fn clients_dir(&self) -> PathBuf {
         self.dir.join("clients")
     }
+    /// Clients kept in a folder of their own (for example a synced drive): workspace file name -> folder.
+    fn client_folders(&self) -> HashMap<String, String> {
+        std::fs::read_to_string(self.dir.join("client_folders.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+    fn ws_path(&self, file: &str) -> PathBuf {
+        match self.client_folders().get(file) {
+            Some(f) => Path::new(f).join(file),
+            None => self.clients_dir().join(file),
+        }
+    }
+    /// Where the open client's outbox, inbox and backups live: its own folder, or the data folder.
+    fn client_root(&self) -> PathBuf {
+        self.client_folders().get(&self.file).map(PathBuf::from).unwrap_or_else(|| self.dir.clone())
+    }
     fn outbox(&self) -> Result<PathBuf, String> {
-        let d = self.dir.join("outbox").join(self.file.trim_end_matches(".vfw"));
+        let d = self.client_root().join("outbox").join(self.file.trim_end_matches(".vfw"));
         std::fs::create_dir_all(&d).map_err(es)?;
         Ok(d)
     }
@@ -147,9 +161,9 @@ impl App {
         if file.contains(['/', '\\']) || !file.ends_with(".vfw") {
             return Err("Not a workspace file name".into());
         }
-        let p = self.clients_dir().join(file);
+        let p = self.ws_path(file);
         if !p.exists() {
-            return Err(format!("{file} is not in the clients folder"));
+            return Err(format!("{file} is not at {}", p.display()));
         }
         let c = db::open(&p).map_err(es)?;
         db::ensure_meta(&c).map_err(es)?;
@@ -272,11 +286,18 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         let account = q.get("account").cloned().filter(|a| !a.trim().is_empty()).unwrap_or_else(|| "Bank Account".into());
         let swap = q.get("swap").map(|x| x == "1").unwrap_or(false);
         let mut ocr_used = false;
+        let mut head_text = String::new();
         let br = if is_pdf || is_img {
             let (pages, ocr) = if is_img { (vec![ocr::file_text(body)?], true) } else { pdfbank::text(body, q.get("pwd").map(|x| x.as_str()).unwrap_or(""))? };
             ocr_used = ocr;
+            head_text = pages.first().cloned().unwrap_or_default();
             pdfbank::read(&pages)?
-        } else { parse::read_bank_with(&name, body, swap, preset.as_ref())? };
+        } else {
+            if lower.ends_with(".csv") || lower.ends_with(".txt") {
+                head_text = String::from_utf8_lossy(&body[..body.len().min(8192)]).to_string();
+            }
+            parse::read_bank_with(&name, body, swap, preset.as_ref())?
+        };
         if let Some(p) = &preset {
             notes.push(format!("Read with bank format '{}'", p.name));
         }
@@ -300,6 +321,13 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
             notes.push("Balance carries row to row".into());
         } else {
             notes.push(format!("Balance does not carry at {} row(s): {:?}", br.balance_breaks.len(), br.balance_breaks.iter().take(10).collect::<Vec<_>>()));
+        }
+        if preset.is_none() {
+            let kind = if ocr_used { "ocr" } else if is_pdf { "pdf" } else { "csv" };
+            let clean_read = br.has_balance && br.balance_breaks.is_empty() && !br.rows.is_empty();
+            if let Some(n) = firm::learn_profile(app, &head_text, &account, kind, &name, br.rows.len(), clean_read) {
+                notes.push(n);
+            }
         }
         c.execute("INSERT INTO import_batch(ts,actor,kind,account,file_name,sha256,rows_read,rows_skipped,check_result,notes,status) VALUES(?1,?2,'bank',?3,?4,?5,?6,?7,?8,?9,'ok')", params![db::now(), actor, account, name, sha, br.rows.len() as i64, skipped.len() as i64, if br.balance_breaks.is_empty() { "ok" } else { "breaks" }, notes.join("; ")]).map_err(es)?;
         let bid = c.last_insert_rowid();
@@ -510,6 +538,7 @@ fn learner_eval(c: &Connection) -> Result<Value, String> {
 
 pub(crate) fn reclassify(app: &App) -> Result<i64, String> {
     let c = app.c()?;
+    c.execute("UPDATE rule SET code='U'||printf('%04d',id) WHERE code IS NULL OR code=''", []).map_err(es)?;
     let (rules, memory, global, lib) = load_rules(c)?;
     let rows: Vec<(i64, String, i64)> = {
         let mut st = c.prepare("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown','paired') AND basis NOT IN ('User','User split') AND basis NOT LIKE 'Split rule%'").map_err(es)?;
@@ -656,6 +685,45 @@ fn mine_proposals(c: &Connection) -> Result<i64, String> {
         }
     }
     Ok(made)
+}
+
+/// Live preview of a rule (FlowStat F5 tier 1): rows it would hit, and how many sit in another ledger now.
+pub(crate) fn rule_test(c: &Connection, b: &Value) -> Result<Value, String> {
+    let (pat, dir) = (s(b, "pattern"), s(b, "direction"));
+    let rows = qj(c, "SELECT id,txn_date,narr,debit,credit,ledger FROM bank", &[])?;
+    let hits: Vec<&Value> = rows.iter().filter(|r| classify::direction_ok(&dir, i(r, "debit") > 0) && classify::matches(&pat, &classify::clean(&s(r, "narr")))).collect();
+    let disagree = hits.iter().filter(|r| s(r, "ledger") != s(b, "ledger") && s(r, "ledger") != "Suspense").count();
+    Ok(json!({"hits": hits.len(), "disagree": disagree, "sample": hits.iter().take(8).collect::<Vec<_>>()}))
+}
+
+/// A person sets the ledger of bank rows. Each row counts as a correction for the learner.
+pub(crate) fn bank_set(app: &App, list: &[i64], ledger: &str, vtype: &str) -> Result<(i64, i64), String> {
+    let ledger = ledger.trim().to_string();
+    if ledger.is_empty() {
+        return Err("Choose a ledger".into());
+    }
+    if !["Payment", "Receipt", "Contra", "Journal"].contains(&vtype) {
+        return Err("Voucher type must be Payment, Receipt, Contra or Journal".into());
+    }
+    let c = app.c()?;
+    let mut n = 0;
+    for &id in list {
+        let Some((narr, debit, from, st, fb)): Option<(String, i64, String, String, String)> = c.query_row("SELECT narr,debit,ledger,status,COALESCE(basis,'') FROM bank WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional().map_err(es)? else { continue };
+        if ["posted", "exported", "confirmed_posted", "unknown"].contains(&st.as_str()) {
+            continue;
+        }
+        if vtype == "Payment" && debit == 0 || vtype == "Receipt" && debit > 0 {
+            continue;
+        }
+        let dir = if debit > 0 { "Dr" } else { "Cr" };
+        c.execute("INSERT INTO correction(ts,actor,bank_id,key,from_ledger,to_ledger,vtype,direction,from_basis) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![db::now(), app.actor, id, classify::memory_key(&narr), from, ledger, vtype, dir, fb]).map_err(es)?;
+        c.execute("UPDATE bank SET ledger=?1, vtype=?2, basis='User', rule_id=NULL WHERE id=?3", params![ledger, vtype, id]).map_err(es)?;
+        c.execute("DELETE FROM bank_split WHERE bank_id=?1", [id]).map_err(es)?;
+        n += 1;
+    }
+    let proposals = learn(c)?;
+    app.audit("bank.classify", &format!("{n} row(s) -> {ledger} ({vtype}) {list:?}"))?;
+    Ok((n, proposals))
 }
 
 // ------------------------------------------------------------------ posting
@@ -817,8 +885,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
         if target == "tally" && !legs.is_empty() {
             match tally::ledgers(&host, &port, &company, db::meta_get(c, "tally_encoding") == "utf16") {
                 Ok(list) => {
-                    let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": "tally"});
-                    db::meta_set(c, "tally_ledgers", &v.to_string()).map_err(es)?;
+                    masters::save_tally_list(c, &list, "tally")?;
                     have = list.iter().map(|x| x.0.to_uppercase()).collect();
                     fresh = true;
                 }
@@ -847,8 +914,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
                             // read the list again: a master counts as created only when Tally lists it
                             let now_have: std::collections::HashSet<String> = match tally::ledgers(&host, &port, &company, db::meta_get(c, "tally_encoding") == "utf16") {
                                 Ok(list) => {
-                                    let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": "tally"});
-                                    db::meta_set(c, "tally_ledgers", &v.to_string()).map_err(es)?;
+                                    masters::save_tally_list(c, &list, "tally")?;
                                     list.iter().map(|x| x.0.to_uppercase()).collect()
                                 }
                                 Err(_) => std::collections::HashSet::new(),
@@ -1514,19 +1580,23 @@ fn redact(c: &Connection, text: &str) -> Value {
 
 fn state(app: &App) -> Result<Value, String> {
     let mut clients = vec![];
-    if let Ok(rd) = std::fs::read_dir(app.clients_dir()) {
-        for e in rd.flatten() {
-            let n = e.file_name().to_string_lossy().to_string();
+    let folders = app.client_folders();
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(app.clients_dir()).map(|rd| rd.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    paths.extend(folders.iter().map(|(f, d)| Path::new(d).join(f)));
+    {
+        for e in paths.into_iter().filter(|p| p.is_file()) {
+            let n = e.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
             if n.ends_with(".vfw") {
-                let meta = db::open_ro(&e.path()).map(|c| (db::meta_get(&c, "client_name"), db::meta_get(&c, "client_gstin"), db::meta_get(&c, "fy")));
+                let meta = db::open_ro(&e).map(|c| (db::meta_get(&c, "client_name"), db::meta_get(&c, "client_gstin"), db::meta_get(&c, "fy")));
                 let (name, gstin, fy) = meta.unwrap_or_default();
                 let modified = e.metadata().ok().and_then(|m| m.modified().ok()).map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
-                clients.push(json!({"file": n, "name": name, "gstin": gstin, "fy": fy, "modified": modified}));
+                let folder = folders.get(&n).cloned().unwrap_or_default();
+                clients.push(json!({"file": n, "name": name, "gstin": gstin, "fy": fy, "modified": modified, "folder": folder}));
             }
         }
     }
     clients.sort_by_key(|a| s(a, "name"));
-    let mut out = json!({"user": app.actor, "version": VERSION, "data_dir": app.dir.to_string_lossy(), "clients": clients, "file": app.file});
+    let mut out = json!({"user": app.actor, "version": VERSION, "data_dir": app.dir.to_string_lossy(), "client_dir": if app.conn.is_some() { app.client_root().to_string_lossy().to_string() } else { String::new() }, "data_cfg": data_cfg_path().to_string_lossy(), "clients": clients, "file": app.file});
     if let Some(c) = &app.conn {
         let mut meta = serde_json::Map::new();
         for (k, _) in db::META_DEFAULTS {
@@ -1587,14 +1657,21 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             if !gstin.is_empty() && !parse::gstin_ok(&gstin) {
                 return Err(format!("GSTIN {gstin} fails the check digit"));
             }
-            std::fs::create_dir_all(app.clients_dir()).map_err(es)?;
+            let folder = s(&b, "folder").trim().trim_matches('"').to_string();
+            let home = if folder.is_empty() { app.clients_dir() } else { PathBuf::from(&folder) };
+            std::fs::create_dir_all(&home).map_err(|e| format!("Cannot use folder {}: {e}", home.display()))?;
             let mut file = format!("{}_{}.vfw", slug(&name), s(&b, "fy").replace('-', ""));
             let mut k = 2;
-            while app.clients_dir().join(&file).exists() {
+            while home.join(&file).exists() || app.clients_dir().join(&file).exists() || app.client_folders().contains_key(&file) {
                 file = format!("{}_{}_{k}.vfw", slug(&name), s(&b, "fy").replace('-', ""));
                 k += 1;
             }
-            let c = db::open(&app.clients_dir().join(&file)).map_err(es)?;
+            if !folder.is_empty() {
+                let mut f = app.client_folders();
+                f.insert(file.clone(), home.to_string_lossy().to_string());
+                std::fs::write(app.dir.join("client_folders.json"), serde_json::to_string_pretty(&f).map_err(es)?).map_err(es)?;
+            }
+            let c = db::open(&home.join(&file)).map_err(es)?;
             db::ensure_meta(&c).map_err(es)?;
             db::meta_set(&c, "client_name", &name).map_err(es)?;
             db::meta_set(&c, "client_gstin", &gstin).map_err(es)?;
@@ -1652,6 +1729,23 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             ok(json!({"changed": changed}))
         }
         ("POST", "/api/import") => ok(import(app, q, body)?),
+        ("POST", "/api/datafolder") => {
+            let b = bj()?;
+            let d = s(&b, "path").trim().trim_matches('"').to_string();
+            if d.is_empty() {
+                std::fs::remove_file(data_cfg_path()).ok();
+                return ok(json!({"message": "Default data folder restored. Restart VoucherFlow to use it."}));
+            }
+            let p = PathBuf::from(&d);
+            if !p.is_absolute() || !writable(&p) {
+                return Err(format!("Cannot write to {d}. Give a full path to a folder you can write to."));
+            }
+            std::fs::write(data_cfg_path(), serde_json::to_string_pretty(&json!({"data_dir": d})).map_err(es)?).map_err(|e| format!("Cannot save the setting next to the program ({e}). Install VoucherFlow in a folder you can write to."))?;
+            if app.conn.is_some() {
+                app.audit("settings.data_folder", &format!("data folder set to {d}; applies after restart"))?;
+            }
+            ok(json!({"message": format!("Data folder set to {d}. Restart VoucherFlow; then copy the files from {} into it if you want to keep working on them.", app.dir.display())}))
+        }
         ("GET", "/api/batches") => ok(json!(qj(app.c()?, "SELECT * FROM import_batch ORDER BY id DESC", &[])?)),
         ("GET", "/api/docs") => {
             let kind = q.get("kind").cloned().unwrap_or_default();
@@ -1690,32 +1784,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
         ("POST", "/api/bank_account/set") => ok(bank_account_set(app, &bj()?)?),
         ("POST", "/api/bank/set") => {
             let b = bj()?;
-            let ledger = s(&b, "ledger").trim().to_string();
-            let vtype = s(&b, "vtype");
-            if ledger.is_empty() {
-                return Err("Choose a ledger".into());
-            }
-            if !["Payment", "Receipt", "Contra", "Journal"].contains(&vtype.as_str()) {
-                return Err("Voucher type must be Payment, Receipt, Contra or Journal".into());
-            }
-            let c = app.c()?;
-            let mut n = 0;
-            for id in ids(&b) {
-                let Some((narr, debit, from, st, fb)): Option<(String, i64, String, String, String)> = c.query_row("SELECT narr,debit,ledger,status,COALESCE(basis,'') FROM bank WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional().map_err(es)? else { continue };
-                if ["posted", "exported", "confirmed_posted", "unknown"].contains(&st.as_str()) {
-                    continue;
-                }
-                if vtype == "Payment" && debit == 0 || vtype == "Receipt" && debit > 0 {
-                    continue;
-                }
-                let dir = if debit > 0 { "Dr" } else { "Cr" };
-                c.execute("INSERT INTO correction(ts,actor,bank_id,key,from_ledger,to_ledger,vtype,direction,from_basis) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![db::now(), app.actor, id, classify::memory_key(&narr), from, ledger, vtype, dir, fb]).map_err(es)?;
-                c.execute("UPDATE bank SET ledger=?1, vtype=?2, basis='User', rule_id=NULL WHERE id=?3", params![ledger, vtype, id]).map_err(es)?;
-                c.execute("DELETE FROM bank_split WHERE bank_id=?1", [id]).map_err(es)?;
-                n += 1;
-            }
-            let proposals = learn(c)?;
-            app.audit("bank.classify", &format!("{n} row(s) -> {ledger} ({vtype}) {:?}", ids(&b)))?;
+            let (n, proposals) = bank_set(app, &ids(&b), &s(&b, "ledger"), &s(&b, "vtype"))?;
             ok(json!({"updated": n, "new_proposals": proposals}))
         }
         ("POST", "/api/bank/reclassify") => {
@@ -1748,16 +1817,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
                 "library_on": db::meta_get(c, "library_rules") == "on",
             }))
         }
-        ("POST", "/api/rule/test") => {
-            let b = bj()?;
-            let c = app.c()?;
-            let pat = s(&b, "pattern");
-            let dir = s(&b, "direction");
-            let rows = qj(c, "SELECT id,txn_date,narr,debit,credit,ledger FROM bank", &[])?;
-            let hits: Vec<&Value> = rows.iter().filter(|r| classify::direction_ok(&dir, i(r, "debit") > 0) && classify::matches(&pat, &classify::clean(&s(r, "narr")))).collect();
-            let disagree = hits.iter().filter(|r| s(r, "ledger") != s(&b, "ledger") && s(r, "ledger") != "Suspense").count();
-            ok(json!({"hits": hits.len(), "disagree": disagree, "sample": hits.iter().take(8).collect::<Vec<_>>()}))
-        }
+        ("POST", "/api/rule/test") => ok(rule_test(app.c()?, &bj()?)?),
         ("POST", "/api/rule/save") => {
             let b = bj()?;
             let c = app.c()?;
@@ -1771,9 +1831,11 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             } else {
                 c.execute("INSERT INTO rule(pattern,ledger,vtype,direction,priority,origin,created) VALUES(?1,?2,?3,?4,?5,'user',?6)", params![pat, led, vt, dir, pr, db::now()]).map_err(es)?;
             }
-            app.audit("rule.save", &format!("{pat} -> {led} {vt} {dir} p{pr}"))?;
             let n = reclassify(app)?;
-            ok(json!({"reclassified": n}))
+            let rid = if i(&b, "id") > 0 { i(&b, "id") } else { c.last_insert_rowid() };
+            let code: String = c.query_row("SELECT code FROM rule WHERE id=?1", [rid], |r| r.get(0)).unwrap_or_default();
+            app.audit("rule.save", &format!("{code} {pat} -> {led} {vt} {dir} p{pr}"))?;
+            ok(json!({"reclassified": n, "code": code}))
         }
         ("POST", "/api/rule/toggle") => {
             let b = bj()?;
@@ -1857,8 +1919,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             let c = app.c()?;
             let (h, p) = (db::meta_get(c, "tally_host"), db::meta_get(c, "tally_port"));
             let list = tally::ledgers(&h, &p, &app.company(), db::meta_get(c, "tally_encoding") == "utf16").map_err(|e| format!("Could not fetch ledgers: {}", e.trim_start_matches("CONNECT: ")))?;
-            let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>()});
-            db::meta_set(c, "tally_ledgers", &v.to_string()).map_err(es)?;
+            masters::save_tally_list(c, &list, "tally")?;
             db::meta_set(c, "books", "tally").map_err(es)?;
             app.audit("tally.ledgers", &format!("{} ledgers fetched from {}", list.len(), app.company()))?;
             ok(json!({"n": list.len()}))
@@ -1873,25 +1934,6 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             let v: Value = serde_json::from_str(&db::meta_get(c, "tally_ledgers")).unwrap_or(json!({}));
             let used = qj(c, "SELECT ledger AS name, COUNT(*) n FROM (SELECT ledger FROM doc UNION ALL SELECT party FROM doc WHERE kind<>'gstr2b' UNION ALL SELECT ledger FROM bank UNION ALL SELECT account FROM bank) WHERE ledger<>'' GROUP BY ledger ORDER BY ledger", &[])?;
             ok(json!({"tally": v, "used": used}))
-        }
-        ("POST", "/api/tally/create_ledgers") => {
-            let b = bj()?;
-            let c = app.c()?;
-            let parent = s(&b, "parent");
-            let names: Vec<String> = b.get("names").and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-            if names.is_empty() || parent.is_empty() {
-                return Err("Give ledger names and a parent group".into());
-            }
-            let inner: String = names.iter().map(|n| {
-                let g = c.query_row("SELECT gstin FROM doc WHERE party=?1 AND gstin<>'' LIMIT 1", [n], |r| r.get::<_, String>(0)).unwrap_or_default();
-                tally::ledger_master_xml(n, &parent, &g)
-            }).collect();
-            let env = tally::envelope_vouchers(&app.company(), &inner);
-            let (h, p) = (db::meta_get(c, "tally_host"), db::meta_get(c, "tally_port"));
-            let r = tally::post_raw(&h, &p, &env, 30, db::meta_get(c, "tally_encoding") == "utf16").map_err(|e| format!("Tally did not answer: {}", e.trim_start_matches("CONNECT: ")))?;
-            let pr = tally::parse_resp(&r);
-            app.audit("tally.create_ledgers", &format!("{} under {parent}: created {} errors {} {}", names.join(", "), pr.created, pr.errors, pr.line_error))?;
-            ok(json!({"created": pr.created, "errors": pr.errors, "message": pr.line_error}))
         }
         ("GET", "/api/queries") => ok(json!(qj(app.c()?, "SELECT * FROM query ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, id", &[])?)),
         ("POST", "/api/query/add") => {
@@ -1911,6 +1953,9 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
                 return Err("Status must be open, answered or closed".into());
             }
             app.c()?.execute("UPDATE query SET status=?1, reply=?2 WHERE id=?3", params![st, s(&b, "reply"), i(&b, "id")]).map_err(es)?;
+            if !s(&b, "reply").trim().is_empty() {
+                v3::suggest_from_reply(app.c()?, i(&b, "id"), s(&b, "reply").trim());
+            }
             app.audit("query.set", &format!("Q{} {st}", i(&b, "id")))?;
             ok(json!({}))
         }
@@ -2050,12 +2095,38 @@ fn ct_eq(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// `VoucherFlow.json` next to the program: {"data_dir": "<any folder the user pasted>"}.
+fn data_cfg_path() -> PathBuf {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("VoucherFlow.json"))).unwrap_or_else(|| PathBuf::from("VoucherFlow.json"))
+}
+
+fn writable(d: &Path) -> bool {
+    std::fs::create_dir_all(d).is_ok() && {
+        let t = d.join(".vf_write_test");
+        let ok = std::fs::write(&t, b"x").is_ok();
+        std::fs::remove_file(&t).ok();
+        ok
+    }
+}
+
+/// Data folder, in this order: VF_DATA (tests); the folder set in C1 (VoucherFlow.json next to the program);
+/// the 0.4 folder in %LOCALAPPDATA% when it already holds clients; `data` inside the program folder;
+/// %LOCALAPPDATA%\VoucherFlow when the program folder is read-only.
 fn data_dir() -> PathBuf {
     if let Ok(d) = std::env::var("VF_DATA") {
         return PathBuf::from(d);
     }
+    if let Some(d) = std::fs::read_to_string(data_cfg_path()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).map(|v| s(&v, "data_dir")).filter(|d| !d.is_empty()) {
+        return PathBuf::from(d);
+    }
     let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| std::env::var("HOME").map(|h| Path::new(&h).join(".local/share")).unwrap_or_else(|_| PathBuf::from(".")));
-    base.join("VoucherFlow")
+    let old = base.join("VoucherFlow");
+    let has_clients = |d: &Path| std::fs::read_dir(d.join("clients")).map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().ends_with(".vfw"))).unwrap_or(false);
+    let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("data")));
+    match beside {
+        Some(b) if has_clients(&b) || (!has_clients(&old) && writable(&b)) => b,
+        _ => old,
+    }
 }
 
 fn open_window(url: &str) {

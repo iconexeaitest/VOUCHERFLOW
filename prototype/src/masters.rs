@@ -237,6 +237,12 @@ pub fn ledgers_in_use(c: &Connection) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// Stores a ledger list read from Tally (or from its XML export) as the client's cache.
+pub fn save_tally_list(c: &Connection, list: &[(String, String)], source: &str) -> Result<(), String> {
+    let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": source});
+    db::meta_set(c, "tally_ledgers", &v.to_string()).map_err(|e| e.to_string())
+}
+
 /// Upper-case names in the cached Tally ledger list.
 pub fn tally_have(c: &Connection) -> HashSet<String> {
     crate::ledger_cache(c).into_iter().collect()

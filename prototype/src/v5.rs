@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 pub fn handles(path: &str) -> bool {
-    ["/api/coa/", "/api/map", "/api/global/", "/api/masters/", "/api/outbox/", "/api/learner/suggest_test", "/api/tally/import_masters"].iter().any(|p| path.starts_with(p))
+    ["/api/coa/", "/api/map", "/api/global/", "/api/masters/", "/api/outbox/", "/api/learner/suggest_test", "/api/tally/import_masters", "/api/bank/profiles", "/api/query/apply", "/api/books/"].iter().any(|p| path.starts_with(p))
 }
 
 fn books_have(c: &rusqlite::Connection) -> (String, HashSet<String>) {
@@ -38,7 +38,7 @@ fn masters_plan(c: &rusqlite::Connection) -> Result<Value, String> {
 }
 
 /// Creates the missing masters now (Tally live, or an import file in the outbox when Tally does not answer).
-fn masters_create(app: &App, only: &[String]) -> Result<Value, String> {
+pub fn masters_create(app: &App, only: &[String]) -> Result<Value, String> {
     let c = app.c()?;
     let mut used = masters::ledgers_in_use(c)?;
     if !only.is_empty() {
@@ -49,7 +49,7 @@ fn masters_create(app: &App, only: &[String]) -> Result<Value, String> {
     let mut down = false;
     let have: HashSet<String> = match tally::ledgers(&host, &port, &company, u16) {
         Ok(list) => {
-            db::meta_set(c, "tally_ledgers", &json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": "tally"}).to_string()).map_err(es)?;
+            masters::save_tally_list(c, &list, "tally")?;
             list.iter().map(|x| x.0.to_uppercase()).collect()
         }
         Err(e) if e.starts_with("CONNECT") => {
@@ -68,7 +68,7 @@ fn masters_create(app: &App, only: &[String]) -> Result<Value, String> {
             Ok(raw) => {
                 let r = tally::parse_resp(&raw);
                 if let Ok(list) = tally::ledgers(&host, &port, &company, u16) {
-                    db::meta_set(c, "tally_ledgers", &json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": "tally"}).to_string()).map_err(es)?;
+                    masters::save_tally_list(c, &list, "tally")?;
                 }
                 app.audit("masters.create", &format!("{} master(s): created {} errors {} {}", needs.len(), r.created, r.errors, r.line_error))?;
                 return Ok(json!({"sent": needs.len(), "created": r.created, "errors": r.errors, "message": r.line_error, "masters": needs.iter().map(|n| n.json()).collect::<Vec<_>>(), "unresolved": bad}));
@@ -81,6 +81,38 @@ fn masters_create(app: &App, only: &[String]) -> Result<Value, String> {
     std::fs::write(app.outbox()?.join(&fname), env.as_bytes()).map_err(es)?;
     app.audit("masters.export", &format!("Tally offline; {} master(s) written to {fname} sha256 {}", needs.len(), db::sha256_hex(env.as_bytes())))?;
     Ok(json!({"sent": 0, "created": 0, "file": fname, "masters": needs.iter().map(|n| n.json()).collect::<Vec<_>>(), "unresolved": bad, "message": format!("Tally not reachable: {} master(s) saved as {fname}. Import it in TallyPrime (Import > Masters), then post.", needs.len())}))
+}
+
+const NOT_BOOKED: &str = "g.kind='gstr2b' AND NOT EXISTS (SELECT 1 FROM doc p WHERE p.kind='purchase' AND p.gstin=g.gstin AND p.doc_norm=g.doc_norm AND p.doc_type=g.doc_type)";
+const BOOKABLE_COUNT: &str = "SELECT COUNT(*) FROM doc g WHERE g.kind='gstr2b' AND g.rcm=0 AND g.itc_avl=1 AND NOT EXISTS (SELECT 1 FROM doc p WHERE p.kind='purchase' AND p.gstin=g.gstin AND p.doc_norm=g.doc_norm AND p.doc_type=g.doc_type)";
+
+/// Reverse-engineered accounting: GSTR-2B invoices that are not in the purchase register become purchase
+/// documents (party from the books if known, default purchase ledger), ready for P5 and posting. Reverse-charge
+/// invoices stay out (they need a journal); ITC-not-available invoices stay out unless asked.
+fn books_from_2b(app: &App, itc_only: bool) -> Result<Value, String> {
+    let c = app.c()?;
+    let cond = format!("{NOT_BOOKED} AND g.rcm=0{}", if itc_only { " AND g.itc_avl=1" } else { "" });
+    let todo: i64 = c.query_row(&format!("SELECT COUNT(*) FROM doc g WHERE {cond}"), [], |r| r.get(0)).map_err(es)?;
+    let rcm: i64 = c.query_row(&format!("SELECT COUNT(*) FROM doc g WHERE {NOT_BOOKED} AND g.rcm=1"), [], |r| r.get(0)).map_err(es)?;
+    if todo == 0 {
+        return Ok(json!({"booked": 0, "rcm_left": rcm, "message": "Every GSTR-2B invoice is already in the purchase register"}));
+    }
+    c.execute("INSERT INTO import_batch(ts,actor,kind,file_name,sha256,rows_read,rows_skipped,notes,status,via) VALUES(?1,?2,'purchase','GSTR-2B into books','',?3,0,'Purchases booked from GSTR-2B (reverse-engineered accounting)','ok','gstr2b')", rusqlite::params![db::now(), app.actor, todo]).map_err(es)?;
+    let bid = c.last_insert_rowid();
+    let led = db::meta_get(c, "led_purchase");
+    let n = c
+        .execute(
+            &format!(
+                "INSERT INTO doc(batch_id,kind,src_row,gstin,pan,party,doc_no,doc_norm,doc_date,doc_type,pos,rate,taxable,igst,cgst,sgst,cess,total,rcm,itc_avl,ledger,sec,hsn,qty,uqc,period,orig,note,lines,via)
+                 SELECT ?1,'purchase',g.src_row,g.gstin,g.pan,COALESCE((SELECT p.party FROM doc p WHERE p.gstin=g.gstin AND p.kind='purchase' AND p.party<>'' ORDER BY p.id DESC LIMIT 1),g.party),
+                 g.doc_no,g.doc_norm,g.doc_date,g.doc_type,g.pos,g.rate,g.taxable,g.igst,g.cgst,g.sgst,g.cess,g.total,g.rcm,g.itc_avl,?2,g.sec,g.hsn,g.qty,g.uqc,g.period,g.orig,'from GSTR-2B '||COALESCE(g.period,''),g.lines,'gstr2b'
+                 FROM doc g WHERE {cond}"
+            ),
+            rusqlite::params![bid, led],
+        )
+        .map_err(es)?;
+    app.audit("books.from_2b", &format!("{n} purchase document(s) booked from GSTR-2B in batch {bid}; {rcm} reverse-charge invoice(s) left for a journal{}", if itc_only { "; ITC-not-available invoices left out" } else { "" }))?;
+    Ok(json!({"booked": n, "batch": bid, "rcm_left": rcm, "message": format!("{n} purchase document(s) booked from GSTR-2B. Map ledgers in P5, then post from P2.")}))
 }
 
 pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, body: &[u8]) -> Result<Out, String> {
@@ -113,6 +145,49 @@ pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String
             ok(json!({"n": crate::coa_data::LEDGERS.len(), "rows": rows}))
         }
         ("GET", "/api/learner/suggest_test") => ok(coa::learning_test(app.c()?)),
+        ("GET", "/api/coa/guess") => {
+            let (g, z, why) = coa::guess(&qs("name")).unwrap_or_default();
+            ok(json!({"tally_group": g, "zoho_type": z, "basis": why}))
+        }
+        ("GET", "/api/bank/profiles") => ok(json!(firm::profiles()?)),
+        // ---------------------------------------------------------------- client replies to ledgers
+        ("POST", "/api/query/apply") => {
+            let b = bj()?;
+            let c = app.c()?;
+            let q = qj(c, "SELECT * FROM query WHERE id=?1", &[&i(&b, "id")])?.pop().ok_or("Query not found")?;
+            let row = qj(c, "SELECT id, narr, debit FROM bank WHERE id=?1", &[&i(&q, "ref_id")])?.pop().ok_or("This query is not about a bank row")?;
+            let dr = i(&row, "debit") > 0;
+            let key = crate::classify::memory_key(&s(&row, "narr"));
+            let mut list = vec![i(&row, "id")];
+            if s(&q, "source") == "B2" && !key.is_empty() {
+                for r in qj(c, "SELECT id, narr, debit FROM bank WHERE ledger='Suspense' AND status NOT IN ('posted','exported','confirmed_posted','unknown','paired')", &[])? {
+                    if (i(&r, "debit") > 0) == dr && crate::classify::memory_key(&s(&r, "narr")) == key && !list.contains(&i(&r, "id")) {
+                        list.push(i(&r, "id"));
+                    }
+                }
+            }
+            let vt = if s(&b, "vtype").is_empty() { if dr { "Payment".to_string() } else { "Receipt".to_string() } } else { s(&b, "vtype") };
+            let (n, props) = crate::bank_set(app, &list, &s(&b, "ledger"), &vt)?;
+            c.execute("UPDATE query SET status='closed' WHERE id=?1", [i(&q, "id")]).map_err(es)?;
+            app.audit("query.apply", &format!("Q{}: client reply applied, {n} row(s) -> {}", i(&q, "id"), s(&b, "ledger")))?;
+            ok(json!({"updated": n, "new_proposals": props}))
+        }
+        // ---------------------------------------------------------------- returns into books
+        ("GET", "/api/books/status") => {
+            let c = app.c()?;
+            let n = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap_or(0);
+            ok(json!({
+                "g1_sales": n("SELECT COUNT(*) FROM doc d JOIN import_batch b ON b.id=d.batch_id WHERE d.kind='sales' AND b.kind='gstr1'"),
+                "g1_other": n("SELECT COUNT(*) FROM doc WHERE kind IN ('g1sum','g1amend')"),
+                "b2b": n("SELECT COUNT(*) FROM doc WHERE kind='gstr2b'"),
+                "b2b_booked": n("SELECT COUNT(*) FROM doc WHERE kind='purchase' AND via='gstr2b'"),
+                "b2b_open": n(BOOKABLE_COUNT),
+            }))
+        }
+        ("POST", "/api/books/from_2b") => {
+            let b = bj()?;
+            ok(books_from_2b(app, b.get("itc_only").and_then(|x| x.as_bool()).unwrap_or(true))?)
+        }
         // ---------------------------------------------------------------- rate-wise ledger map
         ("GET", "/api/map") => ok(ledmap::overview(app.c()?, if qs("kind") == "purchase" { "purchase" } else { "sales" })?),
         ("POST", "/api/map/save") => {
@@ -169,15 +244,7 @@ pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String
             let r = firm::adopt(app, i(&bj()?, "id"))?;
             ok(json!({"rule_id": r["rule_id"], "reclassified": crate::reclassify(app)?}))
         }
-        ("POST", "/api/global/test") => {
-            let b = bj()?;
-            let c = app.c()?;
-            let (pat, dir) = (s(&b, "pattern"), s(&b, "direction"));
-            let rows = qj(c, "SELECT id,txn_date,narr,debit,credit,ledger FROM bank", &[])?;
-            let hits: Vec<&Value> = rows.iter().filter(|r| crate::classify::direction_ok(&dir, i(r, "debit") > 0) && crate::classify::matches(&pat, &crate::classify::clean(&s(r, "narr")))).collect();
-            let disagree = hits.iter().filter(|r| s(r, "ledger") != s(&b, "ledger") && s(r, "ledger") != "Suspense").count();
-            ok(json!({"hits": hits.len(), "disagree": disagree, "sample": hits.iter().take(8).collect::<Vec<_>>()}))
-        }
+        ("POST", "/api/global/test") => ok(crate::rule_test(app.c()?, &bj()?)?),
         // ---------------------------------------------------------------- masters
         ("GET", "/api/masters/plan") => ok(masters_plan(app.c()?)?),
         ("POST", "/api/masters/group") => {
@@ -215,7 +282,7 @@ pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String
                 return Err("No ledgers found. Export from TallyPrime: Display More Reports > List of Accounts > Export (Alt+E), format XML.".into());
             }
             let c = app.c()?;
-            db::meta_set(c, "tally_ledgers", &json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": format!("file {}", qs("name"))}).to_string()).map_err(es)?;
+            masters::save_tally_list(c, &list, &format!("file {}", qs("name")))?;
             db::meta_set(c, "books", "tally").map_err(es)?;
             app.audit("tally.import_masters", &format!("{} ledgers read from {} (sha256 {})", list.len(), qs("name"), &db::sha256_hex(body)[..16]))?;
             ok(json!({"n": list.len()}))

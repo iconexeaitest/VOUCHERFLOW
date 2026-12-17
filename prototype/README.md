@@ -25,21 +25,28 @@ Beta 1 of the auditor's posting desk for TallyPrime and Zoho Books, for a test w
 | Ledger suggestions | Every ledger box suggests names: this client's learning first, then the books (Tally list or Zoho chart), then a library of about 400 standard ledgers with Tally group and Zoho account type. The group shown follows the client's books. | Any ledger box; test in L4 |
 | Rate-wise ledger map | Maps sales and purchases by GST rate and supply (local, inter-state, export) to ledgers, with rate-wise tax ledgers such as Output CGST 9%. A two-rate invoice posts one line per rate. Firm templates. | P5 |
 | Masters before entries | Before posting, VoucherFlow creates every missing ledger: parties with GSTIN and state, sales, purchase and GST duty ledgers. In Zoho: accounts with their type, and parties as contacts. | C3, every posting |
+| Filter and rule from filter | A filter box on every list (words, >5000, <500). Bulk set ledger on the rows shown. B1 makes a rule from the filter after you confirm; rules are numbered U0001 by the app. | Every list, B1 |
+| New ledger in Suspense groups | Define a ledger with a suggested group and apply it to the group; created in the books before posting. | B2 |
+| Statement profiles | A statement that reads cleanly is saved as a profile, such as CB_BKST_V1, and recognised next time. | B4 |
+| Client replies to ledgers | The client's reply in the Excel query file gives a ledger suggestion; accept or override. | Q1 |
+| Returns into books | GSTR-1 to sales on import; GSTR-2B to purchases in bulk. | C2 |
+| Data folder | Default `data` beside the program; any pasted folder, for example a synced drive; one folder per client if wanted. | C1 |
 | XML when Tally does not answer | One import file with the masters first and the vouchers after. **Save XML file** in the result. The Tally ledger list can be read from an exported XML file. | Posting result, C3 |
 
 ## Where data lives
 
 | What | Where |
 |---|---|
-| One workspace per client and year | `%LOCALAPPDATA%\VoucherFlow\clients\*.vfw` (SQLite, encrypted with SQLCipher AES-256) |
-| Global rules and firm ledger-map templates (L5, P5) | `%LOCALAPPDATA%\VoucherFlow\firm.vfdb` (encrypted with the same key) |
-| Bank formats (B4) | `%LOCALAPPDATA%\VoucherFlow\bank_presets.json` |
-| XML and Zoho files written for import | `%LOCALAPPDATA%\VoucherFlow\outbox\<workspace>\` |
-| Files waiting to be imported | `%LOCALAPPDATA%\VoucherFlow\inbox\<workspace>\` (imported files move to `done\`) |
-| Snapshot backups (last 30) | `%LOCALAPPDATA%\VoucherFlow\backups\<workspace>\` |
-| Vendor letters | `%LOCALAPPDATA%\VoucherFlow\outbox\<workspace>\letters_<time>\` |
+| Data folder | `data` beside `VoucherFlow.exe`, or the folder set in C1 (saved in `VoucherFlow.json` beside the exe). Older installs keep using `%LOCALAPPDATA%\VoucherFlow` if it has clients. Below, `<data>` means this folder. |
+| One workspace per client and year | `<data>\clients\*.vfw`, or the client's own folder (SQLite, encrypted with SQLCipher AES-256) |
+| Global rules and firm ledger-map templates (L5, P5) | `<data>\firm.vfdb` (encrypted with the same key) |
+| Bank formats (B4) | `<data>\bank_presets.json` |
+| XML and Zoho files written for import | `<data>\outbox\<workspace>\` |
+| Files waiting to be imported | `<data>\inbox\<workspace>\` (imported files move to `done\`) |
+| Snapshot backups (last 30) | `<data>\backups\<workspace>\` |
+| Vendor letters | `<data>\outbox\<workspace>\letters_<time>\` |
 | Workspace key, AI key, Zoho secret and refresh token | Windows Credential Manager, target `VoucherFlow/<name>`; never in a file |
-| Session details for a second launch | `%LOCALAPPDATA%\VoucherFlow\instance.json` |
+| Session details for a second launch | `<data>\instance.json` |
 
 VoucherFlow backs up the workspace before each posting batch. S5 also has **Back up now** and **Restore as a copy**. The audit trail, the posting register and the import register all travel inside the `.vfw` file.
 

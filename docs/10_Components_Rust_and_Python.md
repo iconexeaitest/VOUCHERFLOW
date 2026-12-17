@@ -10,6 +10,28 @@ Status date: 17-12-2026. Version 0.5.0 beta 1.
 - **What does not ship:** all Python files. The exe contains no Python. The user does not install Python.
 - **Why this split:** Rust gives one small exe with no extra runtime. Python is quick to write for checks and tools, so it stays outside the product.
 
+## 1a. Rust and Python split at a glance
+
+| Portion | Language | Lines (approx) | Why this language |
+|---|---|---|---|
+| User interface host and window. The page itself is HTML and JavaScript, embedded in the Rust exe | Rust (host); HTML/JS (page) | 1,400 | The exe opens the window. The screen is web code, so it runs inside WebView2. |
+| Local server and routes | Rust | 1,000 | One small exe. Listens on 127.0.0.1 only, with a session token. |
+| Import and parsing (registers, GST JSON, bank CSV/XLS/PDF, OCR) | Rust | 2,000 | Money is integer paise. Exact parsing needs no runtime. |
+| Classification and learning (rules, memory, global rules, suggestions) | Rust | 1,950 | Core logic works on the encrypted workspace. |
+| Tally and Zoho posting and masters | Rust | 1,300 | Builds TallyPrime XML and calls Zoho Books from the same exe. |
+| Reports (XLSX, PDF) | Rust | 300 | Writes the reports the user keeps, with the audit-chain head hash. |
+| Encryption and audit trail | Rust | 400 | Keys and hash chains stay in the product, with no extra runtime. |
+| API scenario tests | Python | 500 | Quick to write. Runs on a developer PC or in CI only. |
+| Stand-in Tally, Zoho and portal servers | Python | 200 | Test doubles. Never shipped. |
+| Build tools (SBOM, test data) | Python | 50 | Short scripts run by developers and CI. |
+| Guide builder | Python | 150 | Builds the guide from text. Not part of the product. |
+
+- **What ships:** one Windows exe built from Rust. It embeds the screen (`ui/index.html`).
+- **What never ships:** all Python files. The user installs no Python.
+- **Why not all Python:** Python would need its own runtime on every PC, so the product stays in Rust.
+
+Four Rust files span several rows and are not counted above: `main.rs` (about 2,300 lines: routes, import, posting, reports), `portal.rs` (about 900: the switchable GST portal session), `recon.rs` (about 250: GSTR-2B reconciliation passes) and `itref.rs` (about 50: Income-tax Act citations for auditor flags). Line counts are approximate.
+
 ## 2. How the parts connect
 
 ```

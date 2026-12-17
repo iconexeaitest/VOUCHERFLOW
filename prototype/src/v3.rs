@@ -28,7 +28,7 @@ pub fn locked(c: &Connection, date: &str) -> Option<String> {
 // ------------------------------------------------------------------ snapshot backups
 
 fn backup_dir(app: &App) -> PathBuf {
-    app.dir.join("backups").join(stem(app))
+    app.client_root().join("backups").join(stem(app))
 }
 
 /// Copy of the workspace taken with SQLite's VACUUM INTO (consistent even while open). Keeps the latest 30.
@@ -62,7 +62,7 @@ fn backups(app: &App) -> Vec<Value> {
 // ------------------------------------------------------------------ inbox folder
 
 fn inbox_dir(app: &App) -> PathBuf {
-    app.dir.join("inbox").join(stem(app))
+    app.client_root().join("inbox").join(stem(app))
 }
 
 /// Imports every file dropped in the client's inbox folder; imported files move to inbox\done.
@@ -185,6 +185,20 @@ pub fn export_vfq(c: &Connection, file: &str) -> Result<Vec<u8>, String> {
     wb.save_to_buffer().map_err(es)
 }
 
+/// Suggests a ledger from the client's reply (then reply plus narration) for a query about a bank row.
+/// Stored on the query; a person accepts or overrides it in Q1.
+pub fn suggest_from_reply(c: &Connection, id: i64, reply: &str) {
+    let Ok(Some((narr, debit))) = c.query_row("SELECT b.narr, b.debit FROM query q JOIN bank b ON b.id=q.ref_id WHERE q.id=?1 AND q.source IN ('B1','B2')", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).optional() else { return };
+    let ctx = if debit > 0 { "bank_dr" } else { "bank_cr" };
+    let mut sg = crate::coa::suggest(c, reply, ctx, 3, false);
+    if sg.is_empty() {
+        sg = crate::coa::suggest(c, &format!("{reply} {narr}"), ctx, 3, true);
+    }
+    if !sg.is_empty() {
+        c.execute("UPDATE query SET suggest=?1 WHERE id=?2", params![Value::Array(sg).to_string(), id]).ok();
+    }
+}
+
 pub fn import_vfq(app: &App, bytes: &[u8]) -> Result<Value, String> {
     use calamine::{open_workbook_auto_from_rs, Reader};
     let c = app.c()?;
@@ -200,6 +214,7 @@ pub fn import_vfq(app: &App, bytes: &[u8]) -> Result<Value, String> {
         let reply = r.get(4).map(|x| x.to_string()).unwrap_or_default();
         if id > 0 && !reply.trim().is_empty() {
             n += c.execute("UPDATE query SET reply=?1, status='answered' WHERE id=?2 AND status='open'", params![reply.trim(), id]).map_err(es)?;
+            suggest_from_reply(c, id, reply.trim());
         }
     }
     app.audit("queries.import", &format!("{n} replies from client file sha256 {}", db::sha256_hex(bytes)))?;
@@ -244,40 +259,6 @@ pub fn vfwp(app: &App) -> Result<(String, Vec<u8>), String> {
 
 fn tally_conn(c: &Connection) -> (String, String, bool) {
     (db::meta_get(c, "tally_host"), db::meta_get(c, "tally_port"), db::meta_get(c, "tally_encoding") == "utf16")
-}
-
-fn party_masters(app: &App) -> Result<Value, String> {
-    let c = app.c()?;
-    let have: Vec<String> = crate::ledger_cache(c);
-    let parties = qj(c, "SELECT party, MAX(gstin) gstin, MAX(pos) pos, MAX(kind) kind FROM doc WHERE kind IN ('sales','purchase') AND party<>'' GROUP BY UPPER(party)", &[])?;
-    let todo: Vec<&Value> = parties.iter().filter(|p| !have.contains(&s(p, "party").to_uppercase())).collect();
-    if todo.is_empty() {
-        return Ok(json!({"created": 0, "message": "Every party is already a ledger in the Tally list (fetch the list in S2 first)"}));
-    }
-    let inner: String = todo
-        .iter()
-        .map(|p| {
-            let g = s(p, "gstin");
-            let st = if g.len() >= 2 { g[..2].to_string() } else { s(p, "pos") };
-            tally::party_master_xml(&s(p, "party"), if s(p, "kind") == "sales" { "Sundry Debtors" } else { "Sundry Creditors" }, &g, &st)
-        })
-        .collect();
-    let env = tally::envelope_vouchers(&app.company(), &inner);
-    let (h, p, u) = tally_conn(c);
-    match tally::post_raw(&h, &p, &env, 60, u) {
-        Ok(raw) => {
-            let r = tally::parse_resp(&raw);
-            app.audit("tally.party_masters", &format!("{} parties: created {} altered {} errors {} {}", todo.len(), r.created, r.altered, r.errors, r.line_error))?;
-            Ok(json!({"created": r.created, "errors": r.errors, "message": r.line_error, "sent": todo.len()}))
-        }
-        Err(e) if e.starts_with("CONNECT") => {
-            let f = app.outbox()?.join(format!("tally_party_masters_{}.xml", stamp()));
-            std::fs::write(&f, &env).map_err(es)?;
-            app.audit("tally.party_masters", &format!("Tally offline; {} masters written to {}", todo.len(), f.display()))?;
-            Ok(json!({"created": 0, "errors": 0, "sent": todo.len(), "message": format!("Tally not reachable: masters saved as {} for import", f.display())}))
-        }
-        Err(e) => Err(e),
-    }
 }
 
 /// Reads posted and unknown vouchers back from Tally. Unknown results resolve themselves; a voucher
@@ -529,7 +510,11 @@ pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String
             ok(json!({"accounts": z.accounts()}))
         }
         // Tally
-        ("POST", "/api/tally/party_masters") => ok(party_masters(app)?),
+        ("POST", "/api/tally/party_masters") => {
+            // 0.5: parties go through the masters step like every other ledger
+            let parties: Vec<String> = qj(app.c()?, "SELECT DISTINCT party FROM doc WHERE kind IN ('sales','purchase') AND party<>''", &[])?.iter().map(|r| s(r, "party")).collect();
+            ok(crate::v5::masters_create(app, &parties)?)
+        }
         ("POST", "/api/tally/readback") => ok(readback(app)?),
         ("POST", "/api/tally/bankbook") => ok(pull_bankbook(app, &bj()?)?),
         // platform
@@ -542,7 +527,13 @@ pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String
                 return Err("No such backup".into());
             }
             let to = format!("{}_restored_{}.vfw", stem(app), stamp());
-            std::fs::copy(backup_dir(app).join(&name), app.clients_dir().join(&to)).map_err(es)?;
+            let home = app.ws_path(&app.file).parent().map(|x| x.to_path_buf()).unwrap_or_else(|| app.clients_dir());
+            std::fs::copy(backup_dir(app).join(&name), home.join(&to)).map_err(es)?;
+            let mut f = app.client_folders();
+            if let Some(dir) = f.get(&app.file).cloned() {
+                f.insert(to.clone(), dir);
+                std::fs::write(app.dir.join("client_folders.json"), serde_json::to_string_pretty(&f).map_err(es)?).map_err(es)?;
+            }
             app.audit("backup.restore", &format!("{name} copied to {to}; the current workspace is unchanged"))?;
             ok(json!({"file": to}))
         }

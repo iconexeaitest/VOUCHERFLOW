@@ -4,7 +4,7 @@ Status date: 17-12-2026. Branch `claude/stoic-sagan-4bo00z`. Measured against th
 
 ## 1. Answer first
 
-All four modules work end to end at their core: import, check, post and report. Of 65 plan items, **60 are built, 5 are partial and 0 are not started**. Version 0.5.0 beta 1 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.
+All four modules work end to end at their core: import, check, post and report. Of 69 plan items, **64 are built, 5 are partial and 0 are not started**. Version 0.5.0 beta 1 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.
 
 Two facts limit what 0.5.0 beta 1 proves:
 
@@ -15,14 +15,14 @@ Two facts limit what 0.5.0 beta 1 proves:
 
 | Area | Built | Partial | Not started |
 |---|---:|---:|---:|
-| Platform and security | 10 | 3 | 0 |
-| M1 · Import JSON and registers to Tally | 15 | 1 | 0 |
+| Platform and security | 11 | 3 | 0 |
+| M1 · Import JSON and registers to Tally | 16 | 1 | 0 |
 | M2 · GSTR-2B reconciliation | 5 | 0 | 0 |
 | M3 · GSTR-1 and GSTR-3B working papers | 7 | 0 | 0 |
-| M4 · Bank statement analyser | 9 | 0 | 0 |
+| M4 · Bank statement analyser | 11 | 0 | 0 |
 | Self-learning and AI | 9 | 0 | 0 |
 | Reports, help and tests | 5 | 1 | 0 |
-| **Total** | **60** | **5** | **0** |
+| **Total** | **64** | **5** | **0** |
 
 ## 3. Item status
 
@@ -33,6 +33,7 @@ Two facts limit what 0.5.0 beta 1 proves:
 | Single Windows .exe in Rust, runs offline | Built | About 30 MB with the OCR models built in |
 | Local server: 127.0.0.1, session token, Host and Origin checks, CSP, single instance | Built |  |
 | Workspace file .vfw (SQLite, one per client and FY) | Built |  |
+| Data folder chosen by the user; per-client folder | Built | New in 0.5.0 beta 1: default is data beside the program; any pasted folder (synced drive); a client can live in its own folder with its backups, inbox and outbox |
 | Hash-chained audit trail with Verify chain | Built | Tamper test detects the changed entry |
 | Desktop shell: Tauri 2 window | Built | New in 0.4.0: WebView2 window, no console; falls back to Edge if WebView2 is missing |
 | Workspace encryption (SQLCipher) | Built | New in 0.4.0: AES-256; key in Credential Manager; recovery key in S5; older files encrypted on open |
@@ -49,13 +50,14 @@ Two facts limit what 0.5.0 beta 1 proves:
 | Item | Status | Note |
 |---|---|---|
 | Sales and purchase registers: CSV, XLS, XLSX, with rate-line merge | Built | HSN, quantity and UQC columns read |
+| Returns into books: GSTR-1 to sales, GSTR-2B to purchases | Built | Check log 17-12-2026: GSTR-1 JSON already became postable sales on import; GSTR-2B had only the one-invoice P3 path. 0.5.0 beta 1 adds a dedicated C2 panel and a bulk 'Book 2B invoices as purchases' (no duplicates, RCM left for a journal) |
 | GSTR-1 JSON sections b2b, cdnr, b2cs | Built |  |
 | GSTR-1 JSON sections b2cl, exp, at/atadj, hsn, doc_issue; GSTR-1A | Built | New in 0.3.0, with amendment sections |
 | Data route per client (manual / GSP API / automated portal session), office switch off by default | Built | S1; ARW model. Switch needs terms confirmation and a written-permission reference; who and when recorded. Live portal walk untested: your first run |
 | Voucher builder for invoices and notes, with pre-post checks | Built | Lock date, paired rows and unconfirmed suggestions now blocked |
 | Post to TallyPrime: one voucher per request, idempotency key, duplicate refusal, unknown result, outbox fallback | Built |  |
 | UTF-16 request option and strict office-network host check | Built |  |
-| Fetch Tally ledger list; create missing ledgers under a chosen group | Built |  |
+| Fetch Tally ledger list; create missing ledgers | Built | 0.5.0: through the masters plan in C3, each ledger under its own group |
 | Party masters with GSTIN, state and bill-wise details | Built | New in 0.3.0; outbox XML when Tally is offline |
 | Read-back of each voucher from Tally after posting | Built | New in 0.3.0; also resolves unknown results |
 | Zoho Books journal file export | Built |  |
@@ -94,7 +96,9 @@ Two facts limit what 0.5.0 beta 1 proves:
 | Statement import: CSV, XLS, XLSX with header detection | Built |  |
 | Balance continuity, swapped-column detection, repeated rows across imports | Built |  |
 | Opening and closing balances; R10 Receipts & Payments with bank reconciliation | Built |  |
-| Classification: rule, memory, library, Suspense; B2 groups | Built |  |
+| Classification: rule, memory, library, Suspense; B2 groups | Built | 0.5.0 beta 1: filter on every list, bulk set, rule from filter with automatic code U0001; new ledger from a Suspense group |
+| Bank statement profiles learned from clean reads (CB_BKST_V1) | Built | New in 0.5.0 beta 1: bank from the heading lines only; same layout recognised; new layout gets the next version |
+| Client query pack: replies to ledger suggestions | Built | New in 0.5.0 beta 1: suggestion from the client's words, person accepts or overrides; applies to the row or the whole Suspense group |
 | PDF statements, password-protected PDFs, OCR | Built | New in 0.4.0: ocrs engine on the PC for scanned PDFs, PNG and JPEG |
 | Bank presets; UTR and VPA as separate fields | Built | New in 0.4.0: B4 bank formats, also Amount + Dr/Cr and month-first dates |
 | Auditor flags | Built | Cash limits and TDS type cited to the IT Act 2025 (1961 in brackets); round sums; Sunday; R14 |
@@ -122,12 +126,16 @@ Two facts limit what 0.5.0 beta 1 proves:
 | R1 to R15 on screen and in XLSX: Arial 14/12 pt, client, user, time, chain head | Built | R11 to R15 new in 0.3.0 |
 | H1 Help in ASD-STE100 wording; F1 per screen | Built | Topics for R11 to R15 and S5 added |
 | PDF summary of reports | Built | Export PDF on every report |
-| 52 unit, property and golden tests; clippy clean | Built |  |
-| API scenario and browser (Playwright) tests | Built | 130 API checks and a 39-screen walk, in tests/ |
+| 53 unit, property and golden tests; clippy clean | Built |  |
+| API scenario and browser (Playwright) tests | Built | 136 API checks and a 39-screen walk with the 0.5 actions, in tests/ |
 | Property tests, golden XML in a real Tally, frozen 1,000-line bank set | Partial | Property and frozen set built; golden XML proved in your live Tally test |
 
 ## 4. What changed in 0.5.0 beta 1
 
+- Filter box on every list; bulk set; B1 Rule from filter; rules numbered U0001 and G0001 by the app, no priority to type.
+- B2 New ledger with a suggested group; statement profiles such as CB_BKST_V1 (B4); client replies give ledger suggestions (Q1).
+- Returns into books panel in C2 with bulk GSTR-2B to purchases; data folder chosen by the user and per-client folders (C1).
+- Code audit: one helper for the Tally ledger cache (was six copies), one rule preview (was two), and the older one-group ledger creation and separate party-master paths removed in favour of the masters step. Defect fixed in review: a UPI handle such as okaxis in a narration could name the wrong bank.
 - L2: bulk proposals for every Suspense group, from the nearest classified row or the chart library; bulk decisions.
 - L5: global rules in an encrypted firm store, opt-in per client, with per-client opt-out; L1 shares a client rule with the firm.
 - Ledger suggestions in every ledger box: learning first, then the books, then about 400 standard ledgers with Tally group and Zoho account type. L4 scores the suggester.

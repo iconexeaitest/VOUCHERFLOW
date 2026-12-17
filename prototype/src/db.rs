@@ -94,6 +94,9 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("bank", "pair_id", "INTEGER"),
     ("rule", "note", "TEXT"),
     ("doc", "ledmap", "TEXT"),
+    ("rule", "code", "TEXT"),
+    ("query", "suggest", "TEXT"),
+    ("doc", "via", "TEXT"),
     ("proposal", "origin", "TEXT DEFAULT 'learned'"),
     ("proposal", "basis", "TEXT"),
 ];
@@ -195,6 +198,8 @@ pub fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {
     for (t, col, ty) in ADDED {
         let _ = c.execute(&format!("ALTER TABLE {t} ADD COLUMN {col} {ty}"), []);
     }
+    // rule codes U0001, U0002, ... (0.5): given to rules made before codes existed
+    let _ = c.execute("UPDATE rule SET code='U'||printf('%04d',id) WHERE code IS NULL OR code=''", []);
     Ok(c)
 }
 
