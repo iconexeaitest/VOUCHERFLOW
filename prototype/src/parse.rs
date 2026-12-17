@@ -910,7 +910,7 @@ pub fn read_gstr1(v: &Value) -> (Vec<Doc>, Vec<String>) {
 mod tests {
     #[test]
     fn preset_amount_with_drcr_and_mdy() {
-        let t = "Statement of account\nTxn Dt,Remarks,Amt,Type,Bal\n04/02/2026,NEFT KAVERI,1000.00,CR,5000.00\n04/03/2026,CHQ 101 RENT,400.00,DR,4600.00\n";
+        let t = "Statement of account\nTxn Dt,Remarks,Amt,Type,Bal\n04/02/2026,NEFT MANNAR,1000.00,CR,5000.00\n04/03/2026,CHQ 101 RENT,400.00,DR,4600.00\n";
         let p = super::Preset { name: "Test Bank".into(), date: "Txn Dt".into(), narr: "Remarks".into(), amount: "Amt".into(), drcr: "Type".into(), balance: "Bal".into(), date_order: "mdy".into(), ..Default::default() };
         p.check().unwrap();
         let r = super::read_bank_with("s.csv", t.as_bytes(), false, Some(&p)).unwrap();

@@ -634,7 +634,7 @@ mod tests {
         let (p, _) = build_doc(&doc("purchase"), &cfg());
         let mut d = doc("sales");
         d.ledger = "Sales".into();
-        d.doc_no = "KSM/0412".into();
+        d.doc_no = "MAC/0412".into();
         let (sv, _) = build_doc(&d, &cfg());
         let b = BankIn { account: "HDFC Bank CA 4471".into(), date: "2026-04-12".into(), narr: "UPI rent".into(), reference: "".into(), debit: 8500000, credit: 0, ledger: "Rent".into(), vtype: "Payment".into(), splits: vec![] };
         let (bv, _) = build_bank(&b, &cfg());

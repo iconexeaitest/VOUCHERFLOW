@@ -239,7 +239,7 @@ mod tests {
         let (m, u) = mode_utr("UPI/612345678901/ramesh.elec@okicici/Payment", "");
         assert_eq!((m.as_str(), u.as_str()), ("UPI", "612345678901"));
         assert_eq!(vpa("UPI/612345678901/ramesh.elec@okicici/Payment"), "ramesh.elec@okicici");
-        assert_eq!(vpa("mail accounts@kaveri.com"), "");
+        assert_eq!(vpa("mail accounts@mannar.com"), "");
     }
     #[test]
     fn auditor_flags() {

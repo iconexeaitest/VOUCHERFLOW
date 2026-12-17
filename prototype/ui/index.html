@@ -303,7 +303,7 @@ td.xdiff{color:var(--open);background:color-mix(in srgb,var(--open) 9%,transpare
   <header class="top">
     <span class="mark">VoucherFlow</span>
     <button class="ws" id="wsBtn" title="Change client (C1)">No client open</button>
-    <label class="search" title="Go to any screen (Ctrl+K)"><span>⌕</span><input id="qk" placeholder="Go to screen…" readonly><span class="kbd">Ctrl K</span></label>
+    <label class="search" title="Go to a screen or find data (Ctrl+K; Ctrl+F to find)"><span>⌕</span><input id="qk" placeholder="Go to screen or find…" readonly><span class="kbd">Ctrl K</span></label>
     <span class="grow"></span>
     <span class="pill" id="pTally"><i class="off"></i>Tally · not checked</span>
     <span class="pill" id="pAI"><i class="off"></i>AI · off</span>
@@ -948,6 +948,10 @@ const HELP=[
   <p>If no step gives a group, VoucherFlow does not create the ledger. It blocks the vouchers that use it. Set the group in the masters plan, then post again.</p>
   <h3>If Tally does not answer</h3><ul><li>VoucherFlow writes one import file. The file has the masters first and the vouchers after them. Click <b>Save XML file</b> in the result. In TallyPrime, go to Gateway of Tally &gt; Import &gt; Transactions.</li><li>To read the ledger list without a connection, export it from TallyPrime as XML (List of Accounts, Alt+E). Select the file in C3.</li></ul>
   <h3>Zoho Books</h3><p>VoucherFlow creates a missing account with its account type. A party becomes a contact (customer or vendor, with GSTIN). Its journal line goes to Accounts Receivable or Accounts Payable with that contact.</p>`},
+ {id:"K1",t:"Go to and find bar (Ctrl+K, Ctrl+F)",refs:[],mock:null,body:`
+  <p>The bar at the top does two jobs. It opens a screen, and it finds data in the open client.</p>
+  <ul><li>Press <b>Ctrl+K</b>. Type a screen reference or name, for example <b>P3</b> or <b>bank</b>.</li><li>Type a party, an invoice number, words of a narration, a ledger, a rule code or an amount, for example <b>4,20,000</b>. The data hits show below the screens.</li><li>Press <b>Ctrl+F</b> to find data only.</li><li>Select a hit. VoucherFlow opens its screen with the filter set, so the row is in view.</li></ul>
+  <p>When the filter of the open list is in use, Ctrl+F goes to that filter instead.</p>`},
  {id:"F1x",t:"Filters, bulk edits and rules from a filter",refs:[],mock:{ref:"B1",cmd:["Set ledger…","Rule from filter…"],hl:"Rule from filter…",cols:["Date","Narration","Ledger","Payment","Receipt"]},body:`
   <p>Each list has a filter box above it. Type words, an amount, or both. All terms must match.</p>
   <ul><li>Words match any column, for example <b>tangedco</b>.</li><li><b>&gt;5000</b> shows amounts above ₹5,000. <b>&lt;500</b> shows amounts below ₹500. <b>=1180</b> shows that exact amount.</li></ul>
@@ -1278,7 +1282,7 @@ SCREENS.S4=async v=>{
    <div class="f full"><label>API key</label><input id="key" type="password" autocomplete="off" placeholder="${CTX.sec&&CTX.sec.ai_key?"A key is stored in Windows Credential Manager. Type a new key to replace it.":"Paste the key. It goes to Windows Credential Manager, not to the workspace."}"></div>
    <div class="f"><button class="btn pri" id="sv">Save</button> <button class="btn" id="kx">Remove key</button></div></div></section>
   <section class="sec"><div><h2>What leaves this PC</h2><div class="lead">Masking runs before any cloud call. Try it with a narration or an invoice line.</div></div><div>
-   <div class="f"><textarea id="pin">NEFT CR-KKBK0000958-TIRUPUR GARMENTS EXP-INV KSM/0412 GSTIN 33AAFCT6210L1ZE a/c 50200004471 ph 9840012345 ramesh.elec@okicici</textarea></div><div class="acts"><button class="btn" id="pv">Preview masking</button></div><div class="pv" id="pvo" style="margin-top:10px"></div></div></section>
+   <div class="f"><textarea id="pin">NEFT CR-KKBK0000958-TIRUPUR GARMENTS EXP-INV MAC/0412 GSTIN 33AAFCT6210L1ZE a/c 50200004471 ph 9840012345 ramesh.elec@okicici</textarea></div><div class="acts"><button class="btn" id="pv">Preview masking</button></div><div class="pv" id="pvo" style="margin-top:10px"></div></div></section>
   <section class="sec"><div><h2>Controls</h2></div><ul class="ctl">
    <li><b>G1</b>Client data is personal data under the DPDP Act 2023; AI use is a stated purpose, off until switched on per client.</li>
    <li><b>G3</b>GSTIN, PAN, IFSC, account numbers, phone numbers, e-mail and UPI IDs, and known party names are replaced by tokens before sending.</li>
@@ -1369,16 +1373,24 @@ $("#theme").onclick=()=>{localStorage.vfTheme=H.dataset.theme==="dark"?"light":"
 $("#dens").onclick=()=>{localStorage.vfDens=H.dataset.density==="compact"?"comfort":"compact";applyLook();};
 $("#wsBtn").onclick=()=>go("C1");
 $("#quit").onclick=async()=>{const ok=await dlg("Quit VoucherFlow","<p>Everything is already saved in the workspace file. Quit now?</p>",[["Cancel",null],["Quit","q",1]]);if(ok){await api("/api/quit",{}).catch(()=>0);document.body.innerHTML='<div class="empty" style="padding:80px"><h3>VoucherFlow has closed</h3>You can close this window.</div>';}};
-function palette(){
-  const all=MENU.flatMap(m=>m[2]);const w=document.createElement("div");w.className="pal";w.innerHTML=`<input placeholder="Type a screen: P3, bank, posting register…" aria-label="Go to screen"><div></div>`;document.body.appendChild(w);
-  const inp=w.querySelector("input"),list=w.querySelector("div");let idx=0,hits=all;
-  const draw=()=>{const t=inp.value.toLowerCase();hits=all.filter(([r,n])=>!t||r.toLowerCase().startsWith(t)||n.toLowerCase().includes(t));idx=Math.min(idx,Math.max(0,hits.length-1));list.innerHTML=hits.map(([r,n],i)=>`<a data-r="${r}" class="${i===idx?"on":""}"><span>${r}</span>${esc(n)}</a>`).join("");};
-  const close=()=>w.remove();inp.oninput=()=>{idx=0;draw();};
-  inp.onkeydown=e=>{if(e.key==="Escape")close();if(e.key==="ArrowDown"){idx=Math.min(hits.length-1,idx+1);draw();}if(e.key==="ArrowUp"){idx=Math.max(0,idx-1);draw();}if(e.key==="Enter"&&hits[idx]){close();go(hits[idx][0]);}};
-  list.onclick=e=>{const a=e.target.closest("a");if(a){close();go(a.dataset.r);}};inp.onblur=()=>setTimeout(close,150);draw();inp.focus();
+/* Dual-purpose bar (Ctrl+K, Ctrl+F): screens first, then the open client's data. Choosing a data hit opens
+   its screen with the screen's filter set to the hit, so the row is in view. */
+function palette(mode){
+  const all=MENU.flatMap(m=>m[2]);const w=document.createElement("div");w.className="pal";w.innerHTML=`<input placeholder="${mode==="find"?"Find in this client: party, invoice no, narration, amount, ledger, rule…":"Go to a screen, or find data: P3, bank, Gokul, 4,20,000…"}" aria-label="Go to screen or find data"><div></div>`;document.body.appendChild(w);
+  const inp=w.querySelector("input"),list=w.querySelector("div");let idx=0,hits=[],data=[],tm=0,seq=0;
+  const draw=()=>{const t=inp.value.toLowerCase().trim();const scr=(mode==="find"&&t)?[]:all.filter(([r,n])=>!t||r.toLowerCase().startsWith(t)||n.toLowerCase().includes(t)).map(([r,n])=>({ref:r,label:n,kind:"Screen"}));
+    hits=scr.concat(data);idx=Math.min(idx,Math.max(0,hits.length-1));
+    list.innerHTML=hits.map((h,i)=>`<a data-i="${i}" class="${i===idx?"on":""}"><span>${h.kind==="Screen"?h.ref:esc(h.kind)}</span>${esc(h.label)}${h.detail?` <small style="opacity:.65">· ${esc(h.detail)}</small>`:""}</a>`).join("")||(t.length>1&&S.meta?'<a><span>…</span>No match in this client</a>':"");};
+  const pick=h=>{close();if(h.kind!=="Screen"){CTX["q_"+h.ref]=h.q;if(h.account)CTX.acct=h.account;}go(h.ref);};
+  const find=()=>{clearTimeout(tm);const t=inp.value.trim();if(t.length<2||!S.meta){data=[];draw();return;}const my=++seq;tm=setTimeout(async()=>{const r=await api(`/api/search?q=${encodeURIComponent(t)}`).catch(()=>[]);if(my===seq){data=r;draw();}},200);};
+  const close=()=>w.remove();inp.oninput=()=>{idx=0;draw();find();};
+  inp.onkeydown=e=>{if(e.key==="Escape")close();if(e.key==="ArrowDown"){e.preventDefault();idx=Math.min(hits.length-1,idx+1);draw();}if(e.key==="ArrowUp"){e.preventDefault();idx=Math.max(0,idx-1);draw();}if(e.key==="Enter"&&hits[idx])pick(hits[idx]);};
+  list.onclick=e=>{const a=e.target.closest("a[data-i]");if(a)pick(hits[+a.dataset.i]);};inp.onblur=()=>setTimeout(close,150);draw();inp.focus();
 }
 $("#qk").onfocus=e=>{e.target.blur();palette();};
-document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();palette();}if(e.key==="F1"){e.preventDefault();CTX.help=helpFor(CUR);go("H1");}});
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();palette();}
+  // Ctrl+F: when this screen's filter is in use, Ctrl+F goes to it; otherwise the global find bar opens
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="f"){e.preventDefault();const f=document.querySelector(".gfilt input");if(f&&f.value.trim()){f.focus();f.select();}else palette("find");}if(e.key==="F1"){e.preventDefault();CTX.help=helpFor(CUR);go("H1");}});
 
 (async()=>{applyLook();if(!TOKEN){document.body.innerHTML='<div class="empty" style="padding:80px"><h3>Start VoucherFlow from its program file</h3>This page opens with a session key. Run VoucherFlow.exe again.</div>';return;}
   try{await refresh();}catch(e){document.body.innerHTML=`<div class="empty" style="padding:80px"><h3>VoucherFlow is not running</h3>${esc(e.message)}</div>`;return;}

@@ -213,7 +213,7 @@ def run(data):
     g1 = call("/api/gst/gstr1_json?period=042026", get_bytes=True)
     gj = json.loads(g1)
     check(gj.get("fp") == "042026" and "b2b" in gj and "doc_issue" in gj and "hsn" in gj, "GSTR-1 JSON for upload built", list(gj))
-    ig = imp("GSTR1_33AAKFK4821R1ZV_042026.json", g1)
+    ig = imp("GSTR1_33AAMFM4821R1ZR_042026.json", g1)
     check(ig.get("kind") == "gstr1", "filed GSTR-1 JSON imported back", ig)
     call("/api/gst/3b_filed", {"taxable": "0", "igst": "0", "cgst": "0", "sgst": "0", "cess": "0"})
     tie = next(s for s in sheets("R12") if s["name"] == "Three-way tie")
@@ -244,7 +244,7 @@ def run(data):
     rq = imp("client_reply.vfq.xlsx", bio.getvalue())
     check(rq.get("rows", 0) >= 1, ".vfq client replies imported", rq)
     inbox = call("/api/inbox")["folder"]
-    open(os.path.join(inbox, "sales_may.csv"), "w").write("Invoice No,Invoice Date,Customer Name,GSTIN/UIN,Place of Supply,Rate,Taxable Value,IGST,CGST,SGST,Invoice Value\nKSM/0501,02/05/2026,Gokul Textiles,33AAGFG1102N1ZR,33,5,1000.00,0,25.00,25.00,1050.00\n")
+    open(os.path.join(inbox, "sales_may.csv"), "w").write("Invoice No,Invoice Date,Customer Name,GSTIN/UIN,Place of Supply,Rate,Taxable Value,IGST,CGST,SGST,Invoice Value\nMAC/0501,02/05/2026,Gokul Textiles,33AAGFG1102N1ZR,33,5,1000.00,0,25.00,25.00,1050.00\n")
     sc = call("/api/inbox/scan", {})
     check(sc.get("files") and sc["files"][0]["status"] == "imported" and os.listdir(os.path.join(inbox, "done")), "inbox file imported and moved to done", sc)
     so = call("/api/signoff", {"reviewer": call("/api/state")["user"], "period_to": "2026-04-10"})
@@ -316,7 +316,7 @@ def portal_checks(data):
     check(x.get("route") == "browser", "client route set to the automated portal session", x)
     json.dump({"base": f"http://127.0.0.1:{PORTAL}", "dashboard_url": f"http://127.0.0.1:{PORTAL}/returns/auth/dashboard", "pace_seconds": 0},
               open(os.path.join(data, "portal_recipe.json"), "w"))
-    x = call("/api/portal/start", {"user": "kaveri_demo", "password": "not-a-real-password", "months": ["2026-04"], "returns": ["GSTR2B", "GSTR1"]})
+    x = call("/api/portal/start", {"user": "mannar_demo", "password": "not-a-real-password", "months": ["2026-04"], "returns": ["GSTR2B", "GSTR1"]})
     check("error" not in x, "portal session started (stand-in portal, headless browser)", x)
     st, answered, t0 = {}, False, time.time()
     while time.time() - t0 < 150:
@@ -349,11 +349,14 @@ def gstin_with_check(first14):
         v = cs.index(ch) * (2 if k % 2 else 1); total += v // 36 + v % 36
     return first14 + cs[(36 - total % 36) % 36]
 
+data_v5_file = []
+
 def run_v5(data):
     """0.5: rate-wise ledger map, masters before entries, XML fallback, Tally masters import, global rules,
     bulk proposals, ledger suggestions and the Zoho masters step. Runs in a new client workspace."""
-    me = gstin_with_check("33AAAFT4321K1Z")
-    w = call("/api/client/create", {"name": "Tamira Rate Map Traders", "gstin": me, "fy": "2026-27"})
+    me = gstin_with_check("33AAAFK4321K1Z")
+    w = call("/api/client/create", {"name": "Kokraan Mekraan Traders", "gstin": me, "fy": "2026-27"})
+    data_v5_file.append(w.get("file"))
     check("file" in w, "0.5 test client created", w)
     call("/api/settings", {"tally_port": str(TALLY)})
     reg = ("Invoice No,Invoice Date,Customer Name,GSTIN/UIN,Place of Supply,Rate,Taxable Value,IGST,CGST,SGST,Invoice Value,Doc Type\n"
@@ -504,12 +507,15 @@ def run_v5b(data):
     check(st.get("b2b", 0) > 0 and b1.get("booked") == st.get("b2b_open") and b1["booked"] > 0 and b2.get("booked") == 0 and len(vias) == b1["booked"] and st.get("g1_sales", -1) >= 0,
           "GSTR-2B invoices booked as purchases once, with their source marked", (st, b1, b2))
     folder = tempfile.mkdtemp(prefix="vf_synced_")
-    w = call("/api/client/create", {"name": "Synced Folder Client", "fy": "2026-27", "folder": folder})
+    w = call("/api/client/create", {"name": "Angu Mark Company", "fy": "2026-27", "folder": folder})
     call("/api/backup/now", {})
     s_ = call("/api/state")
     me = next((c_ for c_ in s_["clients"] if c_["file"] == w.get("file")), {})
     check(os.path.exists(os.path.join(folder, w.get("file", "x"))) and me.get("folder") == folder and s_.get("client_dir") == folder and os.path.isdir(os.path.join(folder, "backups")),
           "client created in its own folder; its backups are kept there", (w, me, s_.get("client_dir")))
+    call("/api/client/open", {"file": data_v5_file[0]})
+    sr = call("/api/search?q=Gokul"); sa = call("/api/search?q=" + urllib.parse.quote("1,18,000"))
+    check(any(h_["ref"] == "P1" for h_ in sr) and any(h_["ref"] == "B1" or h_["ref"] == "P1" for h_ in sa), "global find returns documents by party and by amount", (sr[:2], sa[:2]))
     x = call("/api/datafolder", {"path": "relative/path"})
     check("error" in x, "a data folder must be a full path to a writable folder", x)
 

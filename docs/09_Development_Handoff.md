@@ -82,7 +82,7 @@ The portable zip is packed by a short Python script. It contains:
 
 ## 6. Standing rules
 
-- **Personal data:** no user name, email or firm name in code or docs. Demo data is fictional (Kaveri Spinning Mills). Client data is personal data under the DPDP Act.
+- **Personal data:** no user name, email or firm name in code or docs. Demo data is fictional: Mannar and Company (main demo), Kokraan Mekraan Traders and Angu Mark Company (test clients), named after Tamil film comedy scenes. Client data is personal data under the DPDP Act.
 - **Data folder:** order is VF_DATA, then `VoucherFlow.json` beside the exe, then the 0.4 folder in %LOCALAPPDATA% if it has clients, then `data` beside the exe. Per-client folders are listed in `client_folders.json` in the data folder.
 - **Secrets:** keys go to Windows Credential Manager, never to files. On other systems the workspace key is the dev file `.dbkey`.
 - **Reference code:** TFP, ARW and FlowStat are for principles only; never copy their code.

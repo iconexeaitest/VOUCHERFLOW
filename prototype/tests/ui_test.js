@@ -83,6 +83,12 @@ const SHOTS = process.argv[2] || '';
     await p.click('.ri[data-go="L1"]'); await p.waitForTimeout(500);
     const codes = await p.$$eval('td.mono', t => t.map(x => x.textContent)); if (!codes.some(c => /^U\d{4}$/.test(c))) errs.push('L1: no U-coded rule'); else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_L1_codes.png` }); }
   await p.fill('.gfilt input', '').catch(() => {});
+  // Ctrl+K finds data; picking a hit opens the screen with the filter set
+  await p.keyboard.press('Control+k'); await p.waitForTimeout(200); await p.keyboard.type('Gokul'); await p.waitForTimeout(800);
+  const kinds = await p.$$eval('.pal a span', x => x.map(y => y.textContent));
+  if (!kinds.includes('Sale')) errs.push('Ctrl+K: no data hit for "Gokul"');
+  else { await p.click('.pal a:has(span:text-is("Sale"))'); await p.waitForTimeout(700);
+    const fv = await p.$eval('.gfilt input', x => x.value).catch(() => ''); if (!fv) errs.push('Ctrl+K: screen opened without the filter set'); else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_find.png` }); }
   await p.click('.ri[data-go="C3"]'); await p.waitForTimeout(700);
   if (!(await p.$('#bk')) || !(await p.$('#am'))) errs.push('C3: books and masters panel missing');
   await b.close();

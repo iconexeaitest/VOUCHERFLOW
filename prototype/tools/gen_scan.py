@@ -4,7 +4,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 out = sys.argv[1] if len(sys.argv) > 1 else "tests/data"
 font = next((f for f in ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"] if os.path.exists(f)), None)
 F = ImageFont.truetype(font, 26) if font else ImageFont.load_default()
-rows = [("Statement of account  Kaveri Spinning Mills (demo)", None),
+rows = [("Statement of account  Mannar and Company (demo)", None),
         ("Opening Balance  2,40,000.00", None),
         ("01/04/2026  NEFT CR TIRUPUR GARMENTS  50,000.00  2,90,000.00", None),
         ("03/04/2026  UPI RENT KUMAR ESTATES  20,000.00  2,70,000.00", None),

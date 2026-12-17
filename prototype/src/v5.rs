@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 pub fn handles(path: &str) -> bool {
-    ["/api/coa/", "/api/map", "/api/global/", "/api/masters/", "/api/outbox/", "/api/learner/suggest_test", "/api/tally/import_masters", "/api/bank/profiles", "/api/query/apply", "/api/books/"].iter().any(|p| path.starts_with(p))
+    ["/api/coa/", "/api/map", "/api/global/", "/api/masters/", "/api/outbox/", "/api/learner/suggest_test", "/api/tally/import_masters", "/api/bank/profiles", "/api/query/apply", "/api/books/", "/api/search"].iter().any(|p| path.starts_with(p))
 }
 
 fn books_have(c: &rusqlite::Connection) -> (String, HashSet<String>) {
@@ -115,6 +115,40 @@ fn books_from_2b(app: &App, itc_only: bool) -> Result<Value, String> {
     Ok(json!({"booked": n, "batch": bid, "rcm_left": rcm, "message": format!("{n} purchase document(s) booked from GSTR-2B. Map ledgers in P5, then post from P2.")}))
 }
 
+/// Global search for the Ctrl+K / Ctrl+F bar: documents, bank rows, queries, rules and ledgers of the open
+/// client. Words match with LIKE; a number also matches amounts in rupees. Each hit names the screen to open
+/// and the text to put in that screen's filter.
+fn search(c: &rusqlite::Connection, q: &str) -> Result<Value, String> {
+    let t = q.trim();
+    if t.len() < 2 {
+        return Ok(json!([]));
+    }
+    let like = format!("%{t}%");
+    let amt: i64 = t.replace(',', "").parse::<f64>().map(|f| (f * 100.0).round() as i64).unwrap_or(-1);
+    let money = |p: i64| crate::money(p);
+    let mut out: Vec<Value> = vec![];
+    for r in qj(c, "SELECT kind, doc_no, party, gstin, doc_date, total FROM doc WHERE kind IN ('sales','purchase') AND (party LIKE ?1 OR doc_no LIKE ?1 OR gstin LIKE ?1 OR total=?2) ORDER BY doc_date DESC LIMIT 8", &[&like, &amt])? {
+        let refp = if s(&r, "kind") == "sales" { "P1" } else { "P2" };
+        out.push(json!({"ref": refp, "kind": if refp == "P1" { "Sale" } else { "Purchase" }, "label": format!("{} · {}", s(&r, "doc_no"), s(&r, "party")), "detail": format!("{} · {}", s(&r, "doc_date"), money(i(&r, "total"))), "q": s(&r, "doc_no")}));
+    }
+    for r in qj(c, "SELECT account, txn_date, narr, ledger, debit, credit FROM bank WHERE narr LIKE ?1 OR ledger LIKE ?1 OR reference LIKE ?1 OR COALESCE(utr,'') LIKE ?1 OR debit=?2 OR credit=?2 ORDER BY txn_date DESC LIMIT 8", &[&like, &amt])? {
+        let filt = if amt > 0 && !s(&r, "narr").to_lowercase().contains(&t.to_lowercase()) { format!("={}", t.replace(',', "")) } else { t.to_string() };
+        out.push(json!({"ref": "B1", "kind": "Bank", "account": s(&r, "account"), "label": s(&r, "narr"), "detail": format!("{} · {} · {} · {}", s(&r, "account"), s(&r, "txn_date"), money(i(&r, "debit") + i(&r, "credit")), s(&r, "ledger")), "q": filt}));
+    }
+    for r in qj(c, "SELECT id, text, reply, status FROM query WHERE text LIKE ?1 OR COALESCE(reply,'') LIKE ?1 LIMIT 5", &[&like])? {
+        out.push(json!({"ref": "Q1", "kind": "Query", "label": format!("Q{} · {}", i(&r, "id"), s(&r, "text").chars().take(80).collect::<String>()), "detail": s(&r, "status"), "q": t}));
+    }
+    for r in qj(c, "SELECT code, pattern, ledger FROM rule WHERE pattern LIKE ?1 OR ledger LIKE ?1 OR code LIKE ?1 LIMIT 5", &[&like])? {
+        out.push(json!({"ref": "L1", "kind": "Rule", "label": format!("{} · {} → {}", s(&r, "code"), s(&r, "pattern"), s(&r, "ledger")), "detail": "", "q": t}));
+    }
+    let tl = t.to_lowercase();
+    let (_, list) = coa::books_list(c);
+    for (n, g) in list.iter().filter(|x| x.0.to_lowercase().contains(&tl)).take(5) {
+        out.push(json!({"ref": "C3", "kind": "Ledger", "label": n, "detail": g, "q": t}));
+    }
+    Ok(json!(out))
+}
+
 pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, body: &[u8]) -> Result<Out, String> {
     let bj = || -> Result<Value, String> {
         if body.is_empty() {
@@ -145,6 +179,7 @@ pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String
             ok(json!({"n": crate::coa_data::LEDGERS.len(), "rows": rows}))
         }
         ("GET", "/api/learner/suggest_test") => ok(coa::learning_test(app.c()?)),
+        ("GET", "/api/search") => ok(search(app.c()?, &qs("q"))?),
         ("GET", "/api/coa/guess") => {
             let (g, z, why) = coa::guess(&qs("name")).unwrap_or_default();
             ok(json!({"tally_group": g, "zoho_type": z, "basis": why}))

@@ -2024,17 +2024,17 @@ const S_BANK: &[u8] = include_bytes!("../samples/bank_hdfc_apr26.csv");
 
 fn demo(app: &mut App) -> Result<Value, String> {
     std::fs::create_dir_all(app.clients_dir()).map_err(es)?;
-    let mut file = "demo_kaveri_spinning_mills_202627.vfw".to_string();
+    let mut file = "demo_mannar_and_company_202627.vfw".to_string();
     let mut k = 2;
     while app.clients_dir().join(&file).exists() {
-        file = format!("demo_kaveri_spinning_mills_202627_{k}.vfw");
+        file = format!("demo_mannar_and_company_202627_{k}.vfw");
         k += 1;
     }
     let c = db::open(&app.clients_dir().join(&file)).map_err(es)?;
     db::ensure_meta(&c).map_err(es)?;
-    db::meta_set(&c, "client_name", "Kaveri Spinning Mills (demo)").map_err(es)?;
-    db::meta_set(&c, "client_gstin", "33AAKFK4821R1ZV").map_err(es)?;
-    db::meta_set(&c, "tally_company", "Kaveri Spinning Mills").map_err(es)?;
+    db::meta_set(&c, "client_name", "Mannar and Company (demo)").map_err(es)?;
+    db::meta_set(&c, "client_gstin", "33AAMFM4821R1ZR").map_err(es)?;
+    db::meta_set(&c, "tally_company", "Mannar and Company").map_err(es)?;
     db::audit(&c, &app.actor, "workspace.create", &format!("{file} demo data")).map_err(es)?;
     c.execute("INSERT INTO rule(pattern,ledger,vtype,direction,priority,origin,created) VALUES('TNEB|TANGEDCO','Power & Fuel','Payment','Dr',20,'user',?1),('GST PMT|CPIN','GST Cash Ledger','Payment','Dr',20,'user',?1),('INT PD|INT CR','Bank Interest','Receipt','Cr',30,'user',?1),('SAL','Salary Payable','Payment','Dr',40,'user',?1),('CASH WDL','Cash','Contra','Dr',30,'user',?1),('TIRUPUR GARMENTS','Tirupur Garments Exports','Receipt','Cr',50,'user',?1),('GOKUL TEXTILES','Gokul Textiles','Receipt','Cr',50,'user',?1)", [db::now()]).map_err(es)?;
     drop(c);

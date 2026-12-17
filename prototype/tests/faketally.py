@@ -20,7 +20,7 @@ class H(http.server.BaseHTTPRequestHandler):
         open("last_enc.txt", "w").write("utf16" if utf16 else "utf8")
         open("tally_log.txt", "a").write(b + "\n----\n")
         if "VFCompanies" in b:
-            out = '<ENVELOPE><COLLECTION><COMPANY NAME="Kaveri Spinning Mills"><NAME>Kaveri Spinning Mills</NAME></COMPANY></COLLECTION></ENVELOPE>'
+            out = '<ENVELOPE><COLLECTION><COMPANY NAME="Mannar and Company"><NAME>Mannar and Company</NAME></COMPANY></COLLECTION></ENVELOPE>'
         elif "VFLedgers" in b:
             out = "<ENVELOPE><COLLECTION>" + "".join('<LEDGER NAME="%s"><PARENT>Primary</PARENT></LEDGER>' % x.replace("&", "&amp;") for x in LEDGERS) + "</COLLECTION></ENVELOPE>"
         elif "VFVouchers" in b:

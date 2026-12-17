@@ -136,7 +136,7 @@ fn sign(d: &Value) -> i64 {
     }
 }
 
-/// Document series and number: "KSM/0412" -> ("KSM/", 412, width 4)
+/// Document series and number: "MAC/0412" -> ("MAC/", 412, width 4)
 pub fn series(no: &str) -> (String, Option<u64>, usize) {
     let digits: String = no.chars().rev().take_while(|c| c.is_ascii_digit()).collect::<Vec<_>>().into_iter().rev().collect();
     if digits.is_empty() {
@@ -664,7 +664,7 @@ mod tests {
     }
     #[test]
     fn series_and_rates() {
-        assert_eq!(series("KSM/0412"), ("KSM/".to_string(), Some(412), 4));
+        assert_eq!(series("MAC/0412"), ("MAC/".to_string(), Some(412), 4));
         assert_eq!(eff_rate(10000, 1800), "18");
         assert_eq!(eff_rate(10000, 4000), "40");
         assert!(block_17_5("Sri Murugan Catering Services").is_some());
