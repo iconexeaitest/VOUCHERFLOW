@@ -1,6 +1,14 @@
-# 09 · Development handoff at version 0.5.0 beta 1
+# 09 · Development handoff at version 0.5.0 beta 1 (next: Beta 1.5)
 
 Status date: 17-12-2026. Branch `claude/stoic-sagan-4bo00z`. The last commit is the one that carries this note (`git log -1`). Read this first in a new session.
+
+## 0. Start here (next session)
+
+1. Read this note, then [12_Plan_Beta_1_5.md](12_Plan_Beta_1_5.md). The plan covers the automatic worker chains C1 to C9 and their build order.
+2. Wait for the user's live-test results and bug list for beta 1. Fix those first, then build C1.
+3. The codebase study library is in `docs/study/`. Its code boxes must keep matching the code: after a change, run `python3 docs/study/verify_study.py` and update the affected study part.
+4. Test baseline at the start of Beta 1.5: 53 unit tests, 137 API checks, 39-screen UI walk, clippy clean, 429 of 429 study code boxes matching.
+5. Fresh container set-up: `pip install sqlcipher3-binary openpyxl`; `rustup target add x86_64-pc-windows-gnu`; `apt-get install -y mingw-w64 nsis`.
 
 ## 1. What VoucherFlow is
 
@@ -40,7 +48,7 @@ The four modules:
   - Stand-ins: `faketally.py`, `fakeservices.py`, `fakeportal.py`.
 - `docs/`:
   - `docs/study/`: codebase study library, parts 0–7; `python3 docs/study/verify_study.py` checks its code boxes against the code after any change.
-  - Numbered docs 01–11. Doc 10 explains every Rust and Python component; doc 11 sets VoucherFlow against other Tally automation tools.
+  - Numbered docs 01–12. Doc 12 is the Beta 1.5 plan. Doc 10 explains every Rust and Python component; doc 11 sets VoucherFlow against other Tally automation tools.
   - `guide_src/` builds docs 07 and `VoucherFlow_Guide.html`. Run `python3 docs/guide_src/build.py` from the repository root.
 - `prototype/dist/` (not in git): `VoucherFlow.exe`, `WebView2Loader.dll`, `sbom.cdx.json`, `VoucherFlow-0.5.0-beta.1-setup.exe`, `VoucherFlow-0.5.0-beta.1-win64.zip`.
 

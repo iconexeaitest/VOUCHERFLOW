@@ -130,7 +130,7 @@ Revised total to v1.0: **about 19 weeks**.
 
 | AI function | Decision it influences | Risk tier (internal) | Human oversight |
 |---|---|---|---|
-| Ledger classification (bank, invoice) | Which ledger a transaction posts to | Medium: affects books, reversible before posting | Review queue; auto-post only above the measured-precision threshold, off by default per client |
+| Ledger classification (bank, invoice) | Which ledger a transaction posts to | Medium: affects books, reversible before posting | Review queue. A person confirms every AI or similarity answer before posting; no AI function posts (corrected 17-12-2026: an earlier draft allowed auto-posting above a precision threshold, which the code and doc 06 never did) |
 | PDF field extraction (fallback) | Amounts and dates read from a document | Medium | Fields marked *AI-extracted*; footer tie required |
 | Recon difference explanation | Narrative only | Low | Reviewer edits freely |
 | Vendor query drafting | Client/vendor communication | Low–Medium | Never sent automatically; user sends |
