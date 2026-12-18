@@ -80,7 +80,9 @@ The portable zip is packed by a short Python script. It contains:
 
 ## 5. Status
 
-- **Plan items:** 64 of 69 built, 5 partial. Beta 1.5: C1 built with the orchestrator; C2–C9 open. Unit tests: 57.
+- **Plan items:** 64 of 69 built, 5 partial. Beta 1.5: C1 built with the orchestrator; C2–C9 open.
+- **Tests at Beta 1.5 (18-12-2026):** 60 unit tests, 153 API checks, 40-screen UI walk, clippy clean, 448 of 448 study code boxes.
+- **Code library as Word:** `python3 prototype/tools/build_study_docx.py` writes `docs/study/VoucherFlow_Codebase_Library.docx` (Arial, 14/12 pt); it refuses to run unless every study code box matches.
 - **Open items:**
   - Live proof in a real TallyPrime company. The user will run it with live data; see doc 08.
   - First live walk of the automated portal session. It was tested only against `tests/fakeportal.py`. If a portal page differs, edit `portal_recipe.json` in the data folder.

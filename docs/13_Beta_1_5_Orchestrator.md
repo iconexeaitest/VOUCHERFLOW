@@ -28,12 +28,12 @@ Agents never call one another. Each agent writes votes to `chain_vote` (row, age
 | # | Agent | Job | Writes |
 |---|---|---|---|
 | 1 | Memory | Client rules, then memory, global rules and the library (existing `classify::resolve`). Leaves alone rows the AI agent already answered, so they are not paid for twice. | `bank` |
-| 2 | Audit | Matches row names to ledgers already in the books. Names GSTINs from the firm table. Counts repeat rows, repeat documents and inactive GSTINs. Clears the previous run's disagreement notes. | `bank`, `doc`, `ledger_alias` |
+| 2 | Audit | Matches row names to ledgers already in the books (never to a name two books ledgers share). Names GSTINs from the firm table. Counts repeat rows, repeat documents and inactive GSTINs. Clears the previous run's disagreement notes. | `bank`, `doc`, `ledger_alias` |
 | 3 | Similarity | Finds the nearest row a person or a rule classified, with 60% or more of words shared. | vote |
 | 4 | Firm | Uses what other clients' people decided for this counterparty key and side. Needs 2 or more other clients agreeing, at 75% or more. | vote |
 | 5 | Library | Matches chart library keywords; payment-channel words such as NEFT or UPI never count. The weakest voter: it can add weight to an answer but cannot start a disagreement. | vote (0.5) |
 | 6 | Evaluator | Scores each answer: score = 1 − Π(1 − trust × confidence). Two agents that agree score higher than either one alone. A row is set only at 0.55 or more, and only when no agent disagrees. When agents disagree, it writes "Agents disagree: …" to the row's flags for a person. | `bank` |
-| 7 | AI | Takes only rows still in Suspense after the Evaluator, leaving out disagreements (a person decides those). Text is masked, and the batch and daily caps apply. When a cap is reached, the chain stops and says so. It joins on its own once AI is set up in S4. | `bank`, `ai_log` |
+| 7 | AI | Takes only rows still in Suspense after the Evaluator, leaving out disagreements (a person decides those). Text is masked, and the batch and daily caps apply. When a cap is reached, the chain stops and says so; the Gate still runs and counts what waits. It joins on its own once AI is set up in S4. | `bank`, `ai_log` |
 | 8 | Learner | Mines proposals for L2. Shares this client's person-made decisions with the firm store. Patterns that 3 or more clients agree on become global rules, switched off (L5). | `proposal`, firm store |
 | 9 | Gate | Counts what waits for a person. Posts nothing. | — |
 

@@ -1645,7 +1645,7 @@ fn state(app: &App) -> Result<Value, String> {
             "unknown": n("SELECT COUNT(*) FROM posting WHERE status='unknown'"),
             "R13": n("SELECT COUNT(*) FROM recon WHERE bucket IN ('ONLY_BOOKS','VALUE_DIFF') AND state<>'rejected'"),
             "R14": n("SELECT COUNT(*) FROM bank WHERE COALESCE(aflag,'')<>''"),
-            "B2s": n("SELECT COUNT(*) FROM bank WHERE (basis LIKE 'AI%' OR basis LIKE 'Similar%' OR basis LIKE 'Firm%') AND status NOT IN ('posted','exported','confirmed_posted','paired')"),
+            "B2s": n(&format!("SELECT COUNT(*) FROM bank WHERE {} AND status NOT IN ('posted','exported','confirmed_posted','paired')", chain::CONFIRM_SQL)),
         });
         out["chain"] = json!({"ok": ok, "entries": entries});
     }

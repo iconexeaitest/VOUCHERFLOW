@@ -75,12 +75,15 @@ pub fn run(app: &App, chain: &str, trigger: &str) -> Result<Value, String> {
     }
     c.execute("INSERT INTO chain_run(chain,trigger,actor,started,outcome) VALUES(?1,?2,?3,?4,'running')", params![chain, trigger, app.actor, db::now()]).map_err(es)?;
     let run_id = c.last_insert_rowid();
+    // votes are kept for the last 20 runs only (the runs L6 lists)
+    c.execute("DELETE FROM chain_vote WHERE run_id <= ?1 - 20", [run_id]).map_err(es)?;
     let mut ctx = Ctx { app, run: run_id, ai_calls: 0, stop: None };
     let t0 = Instant::now();
     let mut steps = vec![];
     let mut outcome = "done".to_string();
     for a in &agents {
-        if let Some(why) = &ctx.stop {
+        // a stop skips the remaining agents, but the chain still ends at the person gate
+        if let Some(why) = ctx.stop.as_ref().filter(|_| a.name != "Gate") {
             steps.push(json!({"agent": a.name, "job": a.job, "ms": 0, "skipped": why}));
             continue;
         }
@@ -200,6 +203,23 @@ pub fn norm_name(x: &str) -> String {
     out.concat()
 }
 
+/// Normalised name -> books ledger. When two books ledgers share one normalised name there is no safe
+/// target, so that name is left out (the Audit agent then renames nothing to it).
+fn books_by_norm(list: &[(String, String)]) -> HashMap<String, String> {
+    let mut by_norm: HashMap<String, String> = HashMap::new();
+    let mut twice = std::collections::HashSet::new();
+    for (n, _) in list {
+        let k = norm_name(n);
+        if k.is_empty() || by_norm.get(&k).is_some_and(|b| !b.eq_ignore_ascii_case(n)) {
+            twice.insert(k);
+        } else {
+            by_norm.insert(k, n.clone());
+        }
+    }
+    by_norm.retain(|k, _| !twice.contains(k));
+    by_norm
+}
+
 /// The Audit agent. Before anything reaches the books it makes sure no ledger is created twice:
 /// a name on a row that matches a ledger already in the books (same normalised name, or a GSTIN whose stored
 /// legal or trade name is in the books) is changed to the books' name, and the alias is kept. It also counts
@@ -207,10 +227,7 @@ pub fn norm_name(x: &str) -> String {
 pub fn audit_names(app: &App, apply: bool) -> Result<Value, String> {
     let c = app.c()?;
     let (_, list) = coa::books_list(c);
-    let mut by_norm: HashMap<String, String> = HashMap::new();
-    for (n, _) in &list {
-        by_norm.entry(norm_name(n)).or_insert_with(|| n.clone());
-    }
+    let by_norm = books_by_norm(&list);
     let exact: std::collections::HashSet<String> = list.iter().map(|x| x.0.to_uppercase()).collect();
     let mut found: Vec<Value> = vec![];
     let mut seen = std::collections::HashSet::new();
@@ -239,8 +256,8 @@ pub fn audit_names(app: &App, apply: bool) -> Result<Value, String> {
         }
         if let Some((books, why)) = hit {
             if apply {
-                let nb = c.execute(&format!("UPDATE bank SET ledger=?1 WHERE ledger=?2 AND {OPEN}"), params![books, n]).map_err(es)?;
-                let nd = c.execute("UPDATE doc SET party=?1 WHERE party=?2 AND status NOT IN ('posted','exported','confirmed_posted')", params![books, n]).map_err(es)?;
+                let nb = c.execute(&format!("UPDATE bank SET ledger=?1 WHERE UPPER(ledger)=UPPER(?2) AND {OPEN}"), params![books, n]).map_err(es)?;
+                let nd = c.execute("UPDATE doc SET party=?1 WHERE UPPER(party)=UPPER(?2) AND status NOT IN ('posted','exported','confirmed_posted')", params![books, n]).map_err(es)?;
                 c.execute("INSERT INTO ledger_alias(name,books_name,basis,ts,actor) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(name) DO UPDATE SET books_name=?2, basis=?3, ts=?4, actor=?5", params![n, books, why, db::now(), app.actor]).map_err(es)?;
                 app.audit("audit.alias", &format!("'{n}' -> '{books}' ({why}); {nb} bank row(s), {nd} document(s); no new ledger"))?;
             }
@@ -271,11 +288,29 @@ fn step_audit(ctx: &mut Ctx) -> Result<Value, String> {
     // clear earlier disagreement notes on open rows; the Evaluator writes fresh ones
     let c = ctx.app.c()?;
     for r in qj(c, &format!("SELECT id, flag FROM bank WHERE {OPEN} AND flag LIKE '%Agents disagree%'"), &[])? {
-        let flag = s(&r, "flag");
-        let kept: Vec<&str> = flag.split("; ").filter(|x| !x.starts_with("Agents disagree")).map(|x| x.trim()).filter(|x| !x.is_empty()).collect::<Vec<_>>();
-        c.execute("UPDATE bank SET flag=?1 WHERE id=?2", params![kept.join("; "), i(&r, "id")]).map_err(es)?;
+        c.execute("UPDATE bank SET flag=?1 WHERE id=?2", params![clear_disagree(&s(&r, "flag")), i(&r, "id")]).map_err(es)?;
     }
     Ok(v)
+}
+
+/// A flag with the Evaluator's note taken out. The note is "Agents disagree: A says X; B says Y", so the
+/// "says" parts after it go too; other notes stay.
+fn clear_disagree(flag: &str) -> String {
+    let mut in_note = false;
+    let kept: Vec<&str> = flag
+        .split("; ")
+        .filter(|x| {
+            if x.starts_with("Agents disagree") {
+                in_note = true;
+            } else if !(in_note && x.contains(" says ")) {
+                in_note = false;
+            }
+            !in_note
+        })
+        .map(|x| x.trim())
+        .filter(|x| !x.is_empty())
+        .collect();
+    kept.join("; ")
 }
 
 fn step_similar(ctx: &mut Ctx) -> Result<Value, String> {
@@ -413,14 +448,18 @@ fn step_ai(ctx: &mut Ctx) -> Result<Value, String> {
     let allowed = per_batch.min((per_day - used).max(0)) as usize;
     let send: Vec<i64> = residue.iter().take(allowed).copied().collect();
     let before: i64 = c.query_row("SELECT COUNT(*) FROM ai_log", [], |x| x.get(0)).map_err(es)?;
-    let r = if send.is_empty() { json!({"results": []}) } else { crate::ai::suggest(ctx.app, &send)? };
+    // ai::suggest takes 50 rows a call
+    let mut results = vec![];
+    for part in send.chunks(50) {
+        results.extend(crate::ai::suggest(ctx.app, part)?["results"].as_array().cloned().unwrap_or_default());
+    }
     let after: i64 = c.query_row("SELECT COUNT(*) FROM ai_log", [], |x| x.get(0)).map_err(es)?;
     ctx.ai_calls += after - before;
     let left = residue.len() - send.len();
     if left > 0 {
         ctx.stop = Some(format!("AI budget reached ({} per run, {} per day, {} used today): {left} row(s) left in Suspense", per_batch, per_day, used + ctx.ai_calls));
     }
-    let suggested = r["results"].as_array().map(|a| a.iter().filter(|x| s(x, "outcome").starts_with("suggested")).count()).unwrap_or(0);
+    let suggested = results.iter().filter(|x| s(x, "outcome").starts_with("suggested")).count();
     Ok(json!({"calls": after - before, "suggested": suggested, "residue": residue.len(), "left": left}))
 }
 
@@ -524,5 +563,21 @@ mod tests {
         assert!(needs_confirm("Firm 75%") && needs_confirm("AI 80%") && needs_confirm("Similar 61%"));
         assert!(!needs_confirm("Rule 3") && !needs_confirm("User"));
         assert!(plan("C1").unwrap().last().unwrap().name == "Gate", "every chain ends at the person gate");
+    }
+    #[test]
+    fn books_names_one_target() {
+        let l = |v: &[&str]| v.iter().map(|x| (x.to_string(), String::new())).collect::<Vec<_>>();
+        let m = books_by_norm(&l(&["ABC Pvt Ltd", "Rent", "The"]));
+        assert_eq!(m.get(&norm_name("ABC Private Limited")).map(String::as_str), Some("ABC Pvt Ltd"));
+        assert!(!m.contains_key(""), "a name that normalises to nothing is no target");
+        let m = books_by_norm(&l(&["ABC Pvt Ltd", "ABC Private Limited", "Rent"]));
+        assert!(!m.contains_key(&norm_name("ABC P Ltd")), "two books ledgers, one name: no rename");
+        assert!(m.contains_key("RENT"));
+    }
+    #[test]
+    fn disagreement_note_cleared_whole() {
+        assert_eq!(clear_disagree("Agents disagree: Similarity says Rent; Firm+Library says Bank Charges"), "");
+        assert_eq!(clear_disagree("Seen in an earlier import; Agents disagree: Similarity says Rent; Firm says Salary"), "Seen in an earlier import");
+        assert_eq!(clear_disagree("Agents disagree: AI says Rent; Firm says Salary; Round amount"), "Round amount");
     }
 }

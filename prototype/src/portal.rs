@@ -214,10 +214,7 @@ fn session_view() -> Value {
 
 // ------------------------------------------------------------------ portal inbox
 
-pub fn inbox_dir(app: &App) -> PathBuf {
-    inbox(app)
-}
-fn inbox(app: &App) -> PathBuf {
+pub fn inbox(app: &App) -> PathBuf {
     app.client_root().join("portal_inbox").join(app.file.trim_end_matches(".vfw"))
 }
 fn inbox_files(app: &App) -> Vec<PathBuf> {
@@ -409,7 +406,11 @@ fn start(app: &mut App, b: &Value) -> Result<Out, String> {
     job.set("starting", "Opening the browser");
     *JOB.lock().unwrap() = Some(job.clone());
     app.audit("portal.session", &if check { "check portal access (sign-in page only)".to_string() } else { format!("returns {} months {} user {user}; GSTIN names {}", rets.join(","), months.join(","), gstins.len()) })?;
-    let rc = recipe(&app.dir);
+    let mut rc = recipe(&app.dir);
+    // the signed-in search URL: the recipe's own, else the GSTIN search settings in the data folder
+    if rc.get("auth_search_url").and_then(|x| x.as_str()).is_none() {
+        rc["auth_search_url"] = crate::gstin::cfg(&app.dir)["auth_search_url"].clone();
+    }
     let dir = app.dir.clone();
     std::thread::spawn(move || {
         let task = Task { rc, dl, user, pass, months, rets, check, gstins };
@@ -553,8 +554,7 @@ impl Task {
         if self.gstins.is_empty() {
             return Ok(0);
         }
-        let url = crate::gstin::cfg(Path::new("")).get("auth_search_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
-        let url = self.rc.get("auth_search_url").and_then(|x| x.as_str()).map(String::from).unwrap_or(url);
+        let url = s(&self.rc, "auth_search_url");
         let mut found = vec![];
         for g in &self.gstins {
             self.guard(job, d)?;

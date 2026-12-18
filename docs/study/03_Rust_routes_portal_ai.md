@@ -1042,7 +1042,7 @@ pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String
 POST bank/flags   ──► refresh flags ──► audit ──► count
 POST bank/pair    ──► pair contra rows between banks
 POST bank/similar ──► suggest from similar past rows
-POST bank/confirm ──► for each id with basis AI% or Similar%:
+POST bank/confirm ──► for each id with basis AI%, Similar% or Firm%:
                          insert correction (memory) ──► basis = User
 POST learner/age  ──► suspend stale rules
 ```
@@ -1069,7 +1069,7 @@ POST learner/age  ──► suspend stale rules
             let c = app.c()?;
             let mut n = 0;
             for id in ids(&b) {
-                let row: Option<(String, i64, String, String, String)> = c.query_row("SELECT narr, debit, ledger, vtype, basis FROM bank WHERE id=?1 AND (basis LIKE 'AI%' OR basis LIKE 'Similar%' OR basis LIKE 'Firm%')", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional().map_err(es)?;
+                let row: Option<(String, i64, String, String, String)> = c.query_row(&format!("SELECT narr, debit, ledger, vtype, basis FROM bank WHERE id=?1 AND {}", crate::chain::CONFIRM_SQL), [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional().map_err(es)?;
                 if let Some((narr, debit, led, vt, basis)) = row {
                     c.execute("INSERT INTO correction(ts,actor,bank_id,key,from_ledger,to_ledger,vtype,direction,from_basis) VALUES(?1,?2,?3,?4,?5,?5,?6,?7,?8)", params![db::now(), app.actor, id, crate::classify::memory_key(&narr), led, vt, if debit > 0 { "Dr" } else { "Cr" }, basis]).map_err(es)?;
                     c.execute("UPDATE bank SET basis='User' WHERE id=?1", [id]).map_err(es)?;
@@ -1086,7 +1086,7 @@ POST learner/age  ──► suspend stale rules
 
 **How it works, part by part:**
 1. `for id in ids(&b) {` — `ids` reads a JSON list of numbers into a `Vec<i64>`.
-2. `WHERE id=?1 AND (basis LIKE 'AI%' OR basis LIKE 'Similar%')` — Only rows suggested by the AI or by similarity can be confirmed. A row classified by a rule or by hand is left alone.
+2. `WHERE id=?1 AND {}` with `crate::chain::CONFIRM_SQL` — Only rows suggested by the AI, by similarity or by other clients (Firm) can be confirmed. A row classified by a rule or by hand is left alone.
 3. `let row: Option<(String, i64, String, String, String)> = ...` — A tuple of five values or none.
 4. `if let Some((narr, debit, led, vt, basis)) = row {` — Unpacks the tuple into five names when present.
 5. `INSERT INTO correction(...)` — The confirmation is stored as a correction: the learner now has a person-approved example (key from `memory_key(narr)`).
@@ -2556,9 +2556,9 @@ fn session_view() -> Value {
 client_root\portal_inbox\<client> ──► list files ──► keep .json and .zip ──► sort
 ```
 
-**Code (verbatim, lines 220–229 of portal.rs):**
+**Code (verbatim, lines 217–226 of portal.rs):**
 ```rust
-fn inbox(app: &App) -> PathBuf {
+pub fn inbox(app: &App) -> PathBuf {
     app.client_root().join("portal_inbox").join(app.file.trim_end_matches(".vfw"))
 }
 fn inbox_files(app: &App) -> Vec<PathBuf> {
@@ -2570,7 +2570,7 @@ fn inbox_files(app: &App) -> Vec<PathBuf> {
 }
 ```
 
-> Beta 1.5: files named `gstin_names_*.json` are not treated as returns. `gstin::collect` reads them.
+> Beta 1.5: files named `gstin_names_*.json` are not treated as returns. `gstin::collect` reads them. `inbox` is `pub` so that `gstin::collect` uses the same folder.
 
 **How it works, part by part:**
 1. `app.client_root().join("portal_inbox").join(app.file.trim_end_matches(".vfw"))` — The inbox is under the client's data folder (which the user can choose), one folder per workspace.
@@ -2596,7 +2596,7 @@ crate::import(app, {name}, bytes)
 move source file to imported\ ──► list of results
 ```
 
-**Code (verbatim, lines 231–273 of portal.rs):**
+**Code (verbatim, lines 228–270 of portal.rs):**
 ```rust
 /// Import every file waiting in the portal inbox through the normal import path; record the source.
 fn collect(app: &mut App) -> Result<Value, String> {
@@ -2672,7 +2672,7 @@ POST route/office:
   off ──► enabled = false, off_by, off_at ──► save ──► audit (reference kept)
 ```
 
-**Code (verbatim, lines 277–306 of portal.rs):**
+**Code (verbatim, lines 274–303 of portal.rs):**
 ```rust
 pub fn route(app: &mut App, method: &str, path: &str, body: &[u8]) -> Result<Out, String> {
     let b: Value = if body.is_empty() { json!({}) } else { serde_json::from_slice(body).map_err(|e| format!("Bad request body: {e}"))? };
@@ -2730,7 +2730,7 @@ POST portal/stop ──► job.stop = true
 POST portal/collect ──► collect()
 ```
 
-**Code (verbatim, lines 316–360 of portal.rs):**
+**Code (verbatim, lines 313–357 of portal.rs):**
 ```rust
         ("POST", "/api/route/client") => {
             let r = s(&b, "route");
@@ -2798,7 +2798,7 @@ POST portal/collect ──► collect()
 RECIPE text ──► JSON ──► for each key in portal_recipe.json: replace
 ```
 
-**Code (verbatim, lines 362–370 of portal.rs):**
+**Code (verbatim, lines 359–367 of portal.rs):**
 ```rust
 fn recipe(dir: &Path) -> Value {
     let mut r: Value = serde_json::from_str(RECIPE).expect("built-in recipe");
@@ -2834,7 +2834,7 @@ else: user + password given? ──► months and returns chosen? ──► reme
 make inbox folder ──► new Job ──► state "starting" ──► audit
 ```
 
-**Code (verbatim, lines 372–408 of portal.rs):**
+**Code (verbatim, lines 369–405 of portal.rs):**
 ```rust
 fn start(app: &mut App, b: &Value) -> Result<Out, String> {
     app.c()?;
@@ -2902,9 +2902,13 @@ r: Ok ──► "done"   Blocked ──► save blocked_until (+45 min) ──�
 HTTP reply returns at once ──► screen polls /api/portal/session
 ```
 
-**Code (verbatim, lines 412–439 of portal.rs):**
+**Code (verbatim, lines 409–440 of portal.rs):**
 ```rust
-    let rc = recipe(&app.dir);
+    let mut rc = recipe(&app.dir);
+    // the signed-in search URL: the recipe's own, else the GSTIN search settings in the data folder
+    if rc.get("auth_search_url").and_then(|x| x.as_str()).is_none() {
+        rc["auth_search_url"] = crate::gstin::cfg(&app.dir)["auth_search_url"].clone();
+    }
     let dir = app.dir.clone();
     std::thread::spawn(move || {
         let task = Task { rc, dl, user, pass, months, rets, check, gstins };
@@ -2934,11 +2938,11 @@ HTTP reply returns at once ──► screen polls /api/portal/session
 }
 ```
 
-> Beta 1.5: the task now carries the `gstins` list.
+> Beta 1.5: the task now carries the `gstins` list. Before the thread starts, the signed-in search URL is put into the recipe: the recipe's own `auth_search_url` if it has one, else the one from `gstin_search.json` in the data folder (`gstin::cfg(&app.dir)`).
 
 **How it works, part by part:**
 1. `std::thread::spawn(move || { ... });` — `move` gives the new thread ownership of the variables it uses. The HTTP request does not wait for it.
-2. `let task = Task { rc, dl, user, pass, months, rets, check };` — Fills a struct using variables that have the same names as the fields (shorthand).
+2. `let task = Task { rc, dl, user, pass, months, rets, check, gstins };` — Fills a struct using variables that have the same names as the fields (shorthand).
 3. `let mut drv: Option<Cdp> = None; let r = task.run(&job, &mut drv);` — `drv` is a slot that `run` fills with the browser connection. If `run` fails halfway, the slot still holds the browser so it can be closed.
 4. `drop(drv); // closes the window and deletes the temporary profile` — `drop` ends the value's life now. The `Drop` implementation (line 859) does the closing.
 5. `Err(Fail::Blocked(m)) => {...}` — Pattern match on an `enum` with data inside. After a refusal the code writes `blocked_until` and will not sign in again until then.
@@ -2958,7 +2962,7 @@ Task {recipe, download folder, user, pass, months, returns, check}
 fy_of("2026-04") ──► ("2026-27", quarter 1, "April")
 ```
 
-**Code (verbatim, lines 443–484 of portal.rs):**
+**Code (verbatim, lines 444–485 of portal.rs):**
 ```rust
 enum Fail {
     Blocked(String),
@@ -3028,7 +3032,7 @@ guard: stopped? ──► Err(Stopped)
        else ok
 ```
 
-**Code (verbatim, lines 486–505 of portal.rs):**
+**Code (verbatim, lines 487–506 of portal.rs):**
 ```rust
 impl Task {
     fn base(&self) -> String {
@@ -3073,7 +3077,7 @@ for each return, for each month: guard ──► fetch ──► file / later / 
 message: files downloaded, and which returns are "still preparing" 
 ```
 
-**Code (verbatim, lines 507–548 of portal.rs):**
+**Code (verbatim, lines 508–549 of portal.rs):**
 ```rust
     fn run(&self, job: &Job, slot: &mut Option<Cdp>) -> Result<String, Fail> {
         let d = slot.insert(Cdp::launch(&self.rc, &self.dl)?);
@@ -3821,7 +3825,7 @@ HTTP error ──► "HTTP <code>: first 300 chars of the reply"
 
 **Code (verbatim, lines 10–34 of ai.rs):**
 ```rust
-fn agent(timeout: u64) -> ureq::Agent {
+pub(crate) fn agent(timeout: u64) -> ureq::Agent {
     ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(timeout)).build()
 }
 
@@ -3849,7 +3853,7 @@ fn read_err(e: ureq::Error) -> String {
 ```
 
 **How it works, part by part:**
-1. `ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(timeout)).build()` — A `ureq` client with a 10-second connect limit and an overall limit. A builder collects settings step by step and `build()` finishes it.
+1. `ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(timeout)).build()` — A `ureq` client with a 10-second connect limit and an overall limit. A builder collects settings step by step and `build()` finishes it. `pub(crate)`: `gstin.rs` uses the same client for the public search (30 seconds).
 2. `url.split("://").nth(1).unwrap_or("")` — Cut the address at `://` and take the second part (`nth(1)`), or empty text.
 3. `rest.split(['/', ':']).next().unwrap_or("")` — The host is the text before the first `/` or `:`.
 4. `fn url_ok(url: &str) -> Result<(), String>` — Returns `Ok(())` (nothing to report) or a message.

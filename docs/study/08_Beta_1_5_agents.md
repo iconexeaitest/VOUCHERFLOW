@@ -62,7 +62,7 @@ pub fn plan(chain: &str) -> Option<Vec<Agent>> {
 - The unit test `agents_and_gate` checks that the last agent of every chain is `Gate`.
 - Add chains C2 to C9 here. `run` needs no change.
 
-### chain.rs: run (lines 68–108)
+### chain.rs: run (lines 68–111)
 
 **Purpose:** `// run one chain, record every step, never post`
 
@@ -72,12 +72,12 @@ run(chain, trigger) ──► [event and switch off?] ──yes──► skipped
        │no
        ▼
 insert chain_run ──► for each agent: call f ──► steps
-       │ (error: stop)   (ctx.stop set: skip rest)
+       │ (error: stop)   (ctx.stop set: skip rest, but the Gate still runs)
        ▼
 update chain_run ──► audit "chain.run" ──► reply
 ```
 
-**Code (verbatim, lines 68–108 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 68–111 of `prototype/src/chain.rs`):**
 ```rust
 /// The runner. `trigger` is "manual" (Run now / Run chain) or an event such as "import"; an event runs the
 /// chain only when its switch is on for this client.
@@ -89,12 +89,15 @@ pub fn run(app: &App, chain: &str, trigger: &str) -> Result<Value, String> {
     }
     c.execute("INSERT INTO chain_run(chain,trigger,actor,started,outcome) VALUES(?1,?2,?3,?4,'running')", params![chain, trigger, app.actor, db::now()]).map_err(es)?;
     let run_id = c.last_insert_rowid();
+    // votes are kept for the last 20 runs only (the runs L6 lists)
+    c.execute("DELETE FROM chain_vote WHERE run_id <= ?1 - 20", [run_id]).map_err(es)?;
     let mut ctx = Ctx { app, run: run_id, ai_calls: 0, stop: None };
     let t0 = Instant::now();
     let mut steps = vec![];
     let mut outcome = "done".to_string();
     for a in &agents {
-        if let Some(why) = &ctx.stop {
+        // a stop skips the remaining agents, but the chain still ends at the person gate
+        if let Some(why) = ctx.stop.as_ref().filter(|_| a.name != "Gate") {
             steps.push(json!({"agent": a.name, "job": a.job, "ms": 0, "skipped": why}));
             continue;
         }
@@ -124,9 +127,9 @@ pub fn run(app: &App, chain: &str, trigger: &str) -> Result<Value, String> {
 
 **How it works, part by part:**
 1. `trigger != "manual" && !is_on(...)` — a person pressing Run chain always runs. An event such as an import runs only when the switch is on.
-2. `INSERT INTO chain_run ... 'running'` — the run gets its row first, so a crash still leaves a record.
+2. `INSERT INTO chain_run ... 'running'` — the run gets its row first, so a crash still leaves a record. `DELETE FROM chain_vote WHERE run_id <= ?1 - 20` keeps the votes of the last 20 runs only, the runs L6 lists, so the table does not grow without end.
 3. `Ctx { app, run, ai_calls, stop }` — shared state for the agents. `stop` holds the reason when the budget ends the run.
-4. `for a in &agents` — if `ctx.stop` is set, the agent is listed as skipped with the reason. Otherwise `(a.f)(&mut ctx)` runs it.
+4. `for a in &agents` — if `ctx.stop` is set, the agent is listed as skipped with the reason, except the Gate: `.filter(|_| a.name != "Gate")` lets it run, so even a stopped chain ends at the person gate and the summary has true counts. Otherwise `(a.f)(&mut ctx)` runs it.
 5. `Err(e) => ... break` — an agent error ends the run. The outcome reads "failed at <agent>".
 6. `outcome = format!("stopped: {why}")` — a budget stop is not a failure. The outcome says so.
 7. `UPDATE chain_run SET ... steps` — the steps are stored as JSON. `run_detail` reads them back.
@@ -136,7 +139,7 @@ pub fn run(app: &App, chain: &str, trigger: &str) -> Result<Value, String> {
 - Test: `run_v6` in `api_test.py` checks nine steps, the Gate last, no posting rows added, and the audit entry.
 - The import hook in `main.rs` calls `chain::run(app, "C1", "import")`.
 
-### chain.rs: trust (lines 126–148)
+### chain.rs: trust (lines 129–151)
 
 **Purpose:** `// trust per agent, learned from what people kept`
 
@@ -147,7 +150,7 @@ correction rows ──► per agent: kept / decisions
 trust = (kept + 3.2) / (decisions + 4)
 ```
 
-**Code (verbatim, lines 126–148 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 129–151 of `prototype/src/chain.rs`):**
 ```rust
 /// Trust per agent: the share of its answers that people kept, with a prior of 80% worth four decisions,
 /// so a new agent starts at 0.8 and moves with the evidence.
@@ -184,7 +187,7 @@ pub fn trust(c: &Connection) -> HashMap<String, (f64, i64, i64)> {
 - Test: `run_v6` checks that an agent with no decisions shows trust 80.
 - Trust weighs the votes in `step_evaluate`. A change here changes which rows are set.
 
-### chain.rs: audit_names (lines 203–262)
+### chain.rs: audit_names (lines 223–279)
 
 **Purpose:** `// make sure a ledger already in the books is not created twice`
 
@@ -201,7 +204,7 @@ same normalised name? ──► or GSTIN name in books? ──► or name used f
 list it ───────────────────────────────► change rows, save alias, audit
 ```
 
-**Code (verbatim, lines 203–262 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 223–279 of `prototype/src/chain.rs`):**
 ```rust
 /// The Audit agent. Before anything reaches the books it makes sure no ledger is created twice:
 /// a name on a row that matches a ledger already in the books (same normalised name, or a GSTIN whose stored
@@ -210,10 +213,7 @@ list it ────────────────────────
 pub fn audit_names(app: &App, apply: bool) -> Result<Value, String> {
     let c = app.c()?;
     let (_, list) = coa::books_list(c);
-    let mut by_norm: HashMap<String, String> = HashMap::new();
-    for (n, _) in &list {
-        by_norm.entry(norm_name(n)).or_insert_with(|| n.clone());
-    }
+    let by_norm = books_by_norm(&list);
     let exact: std::collections::HashSet<String> = list.iter().map(|x| x.0.to_uppercase()).collect();
     let mut found: Vec<Value> = vec![];
     let mut seen = std::collections::HashSet::new();
@@ -242,8 +242,8 @@ pub fn audit_names(app: &App, apply: bool) -> Result<Value, String> {
         }
         if let Some((books, why)) = hit {
             if apply {
-                let nb = c.execute(&format!("UPDATE bank SET ledger=?1 WHERE ledger=?2 AND {OPEN}"), params![books, n]).map_err(es)?;
-                let nd = c.execute("UPDATE doc SET party=?1 WHERE party=?2 AND status NOT IN ('posted','exported','confirmed_posted')", params![books, n]).map_err(es)?;
+                let nb = c.execute(&format!("UPDATE bank SET ledger=?1 WHERE UPPER(ledger)=UPPER(?2) AND {OPEN}"), params![books, n]).map_err(es)?;
+                let nd = c.execute("UPDATE doc SET party=?1 WHERE UPPER(party)=UPPER(?2) AND status NOT IN ('posted','exported','confirmed_posted')", params![books, n]).map_err(es)?;
                 c.execute("INSERT INTO ledger_alias(name,books_name,basis,ts,actor) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(name) DO UPDATE SET books_name=?2, basis=?3, ts=?4, actor=?5", params![n, books, why, db::now(), app.actor]).map_err(es)?;
                 app.audit("audit.alias", &format!("'{n}' -> '{books}' ({why}); {nb} bank row(s), {nd} document(s); no new ledger"))?;
             }
@@ -267,18 +267,18 @@ pub fn audit_names(app: &App, apply: bool) -> Result<Value, String> {
 
 **How it works, part by part:**
 1. `coa::books_list(c)` — the ledgers in the client's books (Tally or Zoho).
-2. `by_norm` — maps `norm_name` of each ledger to its real name. `norm_name` makes "M/s", "Pvt.", "Private" and "Ltd." one spelling.
+2. `books_by_norm(&list)` — maps `norm_name` of each ledger to its real name. `norm_name` makes "M/s", "Pvt.", "Private" and "Ltd." one spelling. When two books ledgers share one normalised name (or a name normalises to nothing), that name is left out: there is no safe target, so nothing is renamed to it.
 3. `names = qj(...UNION...)` — ledger names on open bank rows, and party names on open documents.
 4. `exact.contains(...)` — a name that is already a ledger is left alone.
 5. `hit` — first the normalised name. Then the legal and trade name stored for the GSTIN. Then another document with the same GSTIN whose name is a ledger.
-6. `if apply` — only then are bank rows and documents changed. The alias goes to `ledger_alias` and one `audit.alias` entry is written.
+6. `if apply` — only then are bank rows and documents changed, matched without regard to case (`UPPER(ledger)=UPPER(?2)`), and only open ones. The alias goes to `ledger_alias` and one `audit.alias` entry is written.
 7. The return value also counts repeat rows, repeat documents and GSTINs that are not active.
 
 **To change it safely:**
 - Test: `run_v6` imports the books list with one name, a purchase with a spelling variant, and checks the change and the masters plan.
 - `step_audit` calls this with `apply` true. The route `/api/audit/names` can call it with false to preview.
 
-### chain.rs: step_similar (lines 281–300)
+### chain.rs: step_similar (lines 316–335)
 
 **Purpose:** `// vote for rows like ones a person or rule already classified`
 
@@ -291,7 +291,7 @@ Suspense row ──► tokens ──► best overlap (same direction)
 vote Similarity, confidence 0.70 to 0.95
 ```
 
-**Code (verbatim, lines 281–300 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 316–335 of `prototype/src/chain.rs`):**
 ```rust
 fn step_similar(ctx: &mut Ctx) -> Result<Value, String> {
     let c = ctx.app.c()?;
@@ -325,7 +325,7 @@ fn step_similar(ctx: &mut Ctx) -> Result<Value, String> {
 **To change it safely:**
 - Test: `run_v6` makes a row with 75 per cent shared words and checks it is set as Similar and blocked from posting.
 
-### chain.rs: step_firm (lines 302–323)
+### chain.rs: step_firm (lines 337–358)
 
 **Purpose:** `// vote with what other clients' people decided for the same counterparty`
 
@@ -339,7 +339,7 @@ Suspense row ──► memory key + direction ──► firm::firm_vote
 vote Firm (confidence 0.55 + 0.1 per client, at most 0.9)
 ```
 
-**Code (verbatim, lines 302–323 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 337–358 of `prototype/src/chain.rs`):**
 ```rust
 fn step_firm(ctx: &mut Ctx) -> Result<Value, String> {
     let c = ctx.app.c()?;
@@ -375,7 +375,7 @@ fn step_firm(ctx: &mut Ctx) -> Result<Value, String> {
 **To change it safely:**
 - Test: `run_v6` checks a Firm basis in a third client, and no vote when sharing is off.
 
-### chain.rs: step_evaluate (lines 338–392)
+### chain.rs: step_evaluate (lines 373–427)
 
 **Purpose:** `// weigh the votes; set a row only when agents agree`
 
@@ -390,7 +390,7 @@ one ledger ──► score = 1 − Π(1 − trust × confidence)
 set ledger, basis "Similar 78%" or "Firm 60%"
 ```
 
-**Code (verbatim, lines 338–392 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 373–427 of `prototype/src/chain.rs`):**
 ```rust
 /// Score of one answer: 1 - product of (1 - trust x confidence) over the agents that gave it, so two agreeing
 /// agents score higher than either alone. A row is set only at 0.55 or more, and only when no agent disagrees.
@@ -464,7 +464,7 @@ fn step_evaluate(ctx: &mut Ctx) -> Result<Value, String> {
 - A row with a basis that starts with Similar, Firm or AI cannot be posted until a person confirms it. `main.rs` checks this with `chain::needs_confirm`.
 - Test: `run_v6` checks that a set row is marked and blocked until confirmed.
 
-### chain.rs: step_ai (lines 400–425)
+### chain.rs: step_ai (lines 435–464)
 
 **Purpose:** `// ask the AI only about the residue, inside the budget`
 
@@ -476,12 +476,12 @@ residue = Suspense rows, not User, not in disagreement
        ▼
 allowed = min(per run, per day − used today)
        ▼
-ai::suggest(first `allowed` rows) ──► count new ai_log rows
+ai::suggest(first `allowed` rows, 50 a call) ──► count new ai_log rows
        │ rows left?
        ▼ ctx.stop = "AI budget reached"
 ```
 
-**Code (verbatim, lines 400–425 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 435–464 of `prototype/src/chain.rs`):**
 ```rust
 fn step_ai(ctx: &mut Ctx) -> Result<Value, String> {
     let c = ctx.app.c()?;
@@ -499,14 +499,18 @@ fn step_ai(ctx: &mut Ctx) -> Result<Value, String> {
     let allowed = per_batch.min((per_day - used).max(0)) as usize;
     let send: Vec<i64> = residue.iter().take(allowed).copied().collect();
     let before: i64 = c.query_row("SELECT COUNT(*) FROM ai_log", [], |x| x.get(0)).map_err(es)?;
-    let r = if send.is_empty() { json!({"results": []}) } else { crate::ai::suggest(ctx.app, &send)? };
+    // ai::suggest takes 50 rows a call
+    let mut results = vec![];
+    for part in send.chunks(50) {
+        results.extend(crate::ai::suggest(ctx.app, part)?["results"].as_array().cloned().unwrap_or_default());
+    }
     let after: i64 = c.query_row("SELECT COUNT(*) FROM ai_log", [], |x| x.get(0)).map_err(es)?;
     ctx.ai_calls += after - before;
     let left = residue.len() - send.len();
     if left > 0 {
         ctx.stop = Some(format!("AI budget reached ({} per run, {} per day, {} used today): {left} row(s) left in Suspense", per_batch, per_day, used + ctx.ai_calls));
     }
-    let suggested = r["results"].as_array().map(|a| a.iter().filter(|x| s(x, "outcome").starts_with("suggested")).count()).unwrap_or(0);
+    let suggested = results.iter().filter(|x| s(x, "outcome").starts_with("suggested")).count();
     Ok(json!({"calls": after - before, "suggested": suggested, "residue": residue.len(), "left": left}))
 }
 ```
@@ -516,7 +520,7 @@ fn step_ai(ctx: &mut Ctx) -> Result<Value, String> {
 2. `residue` — rows still in Suspense after the Evaluator. Rows where agents disagree are left to a person.
 3. `per_batch`, `per_day` — set in L6 (`ai_cap_batch`, `ai_cap_day`). The defaults are 25 and 200.
 4. `allowed` — the smaller of the run limit and what is left of the day. `.max(0)` stops a negative number when the day is over budget.
-5. `ai_log` count before and after — the number of calls is what the log gained, not the number of rows.
+5. `send.chunks(50)` — `ai::suggest` takes at most 50 rows a call, so a larger run budget is sent in parts of 50. `ai_log` count before and after — the number of calls is what the log gained, not the number of rows.
 6. `ctx.stop = Some(...)` — rows left over stop the run with the reason. The outcome starts "stopped: AI budget reached".
 7. The AI answers are checked and masked inside `ai::suggest` (Part 3). They come back with basis "AI" and need a person.
 
@@ -659,7 +663,7 @@ pub fn fill(app: &App) -> Result<Value, String> {
 **To change it safely:**
 - Test: `run_v6` imports a GSTR-1 in a second client and checks the name arrives with no portal search.
 
-### gstin.rs: captcha (lines 196–212)
+### gstin.rs: captcha (lines 192–209)
 
 **Purpose:** `// step 1 of a public search: fetch the portal's captcha image`
 
@@ -672,7 +676,7 @@ check GSTIN ──► GET captcha URL ──► keep GSTIN + cookie in PEND
 reply: image as data URL
 ```
 
-**Code (verbatim, lines 196–212 of `prototype/src/gstin.rs`):**
+**Code (verbatim, lines 192–209 of `prototype/src/gstin.rs`):**
 ```rust
 /// Step 1 of a public search: fetch the portal's captcha image for the operator to read.
 pub fn captcha(app: &App, g: &str) -> Result<Value, String> {
@@ -680,13 +684,14 @@ pub fn captcha(app: &App, g: &str) -> Result<Value, String> {
     let info = check(g)?;
     let g = s(&info, "gstin");
     let cf = cfg(&app.dir);
-    let url = format!("{}?rnd={}", s(&cf, "captcha_url"), chrono::Local::now().timestamp_millis());
+    let base = s(&cf, "captcha_url");
+    let url = format!("{base}{}rnd={}", if base.contains('?') { '&' } else { '?' }, chrono::Local::now().timestamp_millis());
     crate::ai::url_ok(&url)?;
-    let r = agent().get(&url).set("Referer", &s(&cf, "referer")).call().map_err(|e| format!("The portal did not answer: {e}"))?;
+    let r = crate::ai::agent(30).get(&url).set("Referer", &s(&cf, "referer")).call().map_err(|e| format!("The portal did not answer: {e}"))?;
     let cookie = r.all("set-cookie").iter().filter_map(|x| x.split(';').next()).map(str::trim).collect::<Vec<_>>().join("; ");
     let ctype = r.content_type().to_string();
     let mut buf = vec![];
-    std::io::Read::read_to_end(&mut r.into_reader().take(2_000_000), &mut buf).map_err(es)?;
+    r.into_reader().take(2_000_000).read_to_end(&mut buf).map_err(es)?;
     *PEND.lock().unwrap() = Some((g.clone(), cookie));
     let ctype = if ctype.starts_with("image/") { ctype } else { "image/png".into() };
     Ok(json!({"gstin": g, "image": format!("data:{ctype};base64,{}", b64(&buf)), "info": info}))
@@ -695,7 +700,7 @@ pub fn captcha(app: &App, g: &str) -> Result<Value, String> {
 
 **How it works, part by part:**
 1. `public_allowed(app)?` — refuses while the switch in S1 is off.
-2. `cfg(&app.dir)` — the address. A test points it at a stand-in on 127.0.0.1.
+2. `cfg(&app.dir)` — the address. A test points it at a stand-in on 127.0.0.1. `rnd` is added with `?`, or with `&` when the address already has a `?`. `crate::ai::agent(30)` is the same HTTP client the AI corner uses, with a 30-second limit.
 3. `crate::ai::url_ok(&url)?` — only https, or http to 127.0.0.1.
 4. `all("set-cookie")` — the portal ties the captcha to a cookie. VoucherFlow keeps the cookie with the GSTIN.
 5. `PEND` — one pending captcha at a time. A new request replaces it.
@@ -704,7 +709,7 @@ pub fn captcha(app: &App, g: &str) -> Result<Value, String> {
 **To change it safely:**
 - Test: `run_v6` checks the refusal while off, and the image after the switch is on.
 
-### gstin.rs: answer (lines 216–246)
+### gstin.rs: answer (lines 211–246)
 
 **Purpose:** `// step 2: send the typed captcha, store the name`
 
@@ -718,23 +723,28 @@ from_portal ──► save (firm table + documents) ──► reply
        ▼ audit "not found" ──► error
 ```
 
-**Code (verbatim, lines 216–246 of `prototype/src/gstin.rs`):**
+**Code (verbatim, lines 211–246 of `prototype/src/gstin.rs`):**
 ```rust
 /// Step 2: the operator typed the captcha. Sends the search and stores the answer.
 pub fn answer(app: &App, g: &str, typed: &str) -> Result<Value, String> {
     public_allowed(app)?;
     let g = g.trim().to_uppercase();
-    let (pg, cookie) = PEND.lock().unwrap().take().ok_or("Ask for a captcha first")?;
-    if pg != g {
-        return Err("The captcha on screen is for another GSTIN. Ask for a new captcha.".into());
-    }
     if typed.trim().is_empty() {
         return Err("Type the characters shown in the captcha image".into());
     }
+    // the captcha is used once; it stays on hand only when the request was for another GSTIN
+    let (_, cookie) = {
+        let mut p = PEND.lock().unwrap();
+        match p.as_ref() {
+            None => return Err("Ask for a captcha first".into()),
+            Some((pg, _)) if *pg != g => return Err("The captcha on screen is for another GSTIN. Ask for a new captcha.".into()),
+            _ => p.take().unwrap(),
+        }
+    };
     let cf = cfg(&app.dir);
     let url = s(&cf, "search_url");
     crate::ai::url_ok(&url)?;
-    let mut rq = agent().post(&url).set("Referer", &s(&cf, "referer")).set("Content-Type", "application/json");
+    let mut rq = crate::ai::agent(30).post(&url).set("Referer", &s(&cf, "referer")).set("Content-Type", "application/json");
     if !cookie.is_empty() {
         rq = rq.set("Cookie", &cookie);
     }
@@ -754,15 +764,15 @@ pub fn answer(app: &App, g: &str, typed: &str) -> Result<Value, String> {
 ```
 
 **How it works, part by part:**
-1. `PEND.lock().unwrap().take()` — the pending captcha is used once. A wrong captcha needs a new image.
-2. `pg != g` — the captcha on screen must be for the same GSTIN.
+1. `typed.trim().is_empty()` — checked first, so an empty answer does not use up the captcha on screen.
+2. `match p.as_ref()` — no captcha: error. A captcha for another GSTIN: error, and that captcha stays on hand. Otherwise `p.take()` uses it once; a wrong captcha needs a new image.
 3. `rq.set("Cookie", &cookie)` — sends the cookie the captcha came with.
 4. `Err(ureq::Error::Status(code, r))` — a portal error with a body is read as JSON, so the message "Invalid Captcha" reaches the operator.
 5. `from_portal(&v)` — returns `None` when the answer has no name.
 6. `save(app, &rec, "portal public search")` — writes the firm table and names this client's documents.
 
 **To change it safely:**
-- Test: `run_v6` checks a wrong captcha fails, the right one fills the document, and the stand-in saw two searches.
+- Test: `run_v6` checks a wrong captcha fails, an empty answer keeps the captcha, the right one fills the document, and the stand-in saw two searches.
 
 ### gstin.rs: collect (lines 248–271)
 
@@ -780,7 +790,7 @@ move file to done/
 /// Names left in the portal inbox by a signed-in portal session (files gstin_names_*.json). Each file is
 /// read once and moved to the done folder.
 pub fn collect(app: &App) -> Result<Value, String> {
-    let dir = crate::portal::inbox_dir(app);
+    let dir = crate::portal::inbox(app);
     let (mut saved, mut named) = (0, 0);
     for e in std::fs::read_dir(&dir).map(|r| r.flatten().collect::<Vec<_>>()).unwrap_or_default() {
         let p = e.path();
@@ -816,7 +826,7 @@ pub fn collect(app: &App) -> Result<Value, String> {
 **What it does:** The DPDP Act, 2023 asks a Data Fiduciary to erase personal data when the purpose is over, unless a law needs it kept. Books of account may have to be kept for years. So the operator must type the client's name and confirm that no retention period applies. Erasure removes the workspace and its folders from this PC. One line stays in the firm log, with a hash of the file name and the counts. Backups held elsewhere are not reached.
 
 
-### erase.rs: preview (lines 41–61)
+### erase.rs: preview (lines 48–68)
 
 **Purpose:** `// show what erasure would remove and what retention facts exist`
 
@@ -827,11 +837,11 @@ file name ──► valid .vfw? ──► open workspace ──► name, FY, sig
 list paths ──► count firm patterns ──► reply with a retention note
 ```
 
-**Code (verbatim, lines 41–61 of `prototype/src/erase.rs`):**
+**Code (verbatim, lines 48–68 of `prototype/src/erase.rs`):**
 ```rust
 /// What erasure would remove, and what the workspace says about retention (signed-off periods, posted vouchers).
 pub fn preview(app: &App, file: &str) -> Result<Value, String> {
-    if file.contains(['/', '\\']) || !file.ends_with(".vfw") {
+    if !valid_file(file) {
         return Err("Not a workspace file name".into());
     }
     let ws = app.ws_path(file);
@@ -853,7 +863,7 @@ pub fn preview(app: &App, file: &str) -> Result<Value, String> {
 ```
 
 **How it works, part by part:**
-1. `file.contains(['/', '\\'])` — a file name only, never a path. This stops a request from leaving the clients folder.
+1. `valid_file(file)` — a file name only, never a path or a drive (`/`, `\\`, `:`). The stem must not be empty or start with a dot, and must end in one `.vfw`: ".vfw" or "..vfw" would point at the whole outbox of every client, and "a.vfw.vfw" at client "a".
 2. `db::open(&ws)` — opens the encrypted workspace to read the name and the sign-offs.
 3. `paths(app, file)` — the workspace, its `-wal` and `-shm` files, and the folders outbox, inbox, portal_inbox and backups of this client.
 4. `firm_patterns` — rows in `gseen` that this client gave to the firm store.
@@ -862,7 +872,7 @@ pub fn preview(app: &App, file: &str) -> Result<Value, String> {
 **To change it safely:**
 - Test: `run_v6` checks that the preview lists the workspace path.
 
-### erase.rs: erase (lines 63–101)
+### erase.rs: erase (lines 70–108)
 
 **Purpose:** `// erase the client after two confirmations`
 
@@ -877,7 +887,7 @@ close if open ──► delete paths ──► client_folders.json ──► fir
 certificate
 ```
 
-**Code (verbatim, lines 63–101 of `prototype/src/erase.rs`):**
+**Code (verbatim, lines 70–108 of `prototype/src/erase.rs`):**
 ```rust
 /// Erases the client. The operator must type the client's name (or the file name) and confirm retention.
 pub fn erase(app: &mut App, b: &Value) -> Result<Value, String> {

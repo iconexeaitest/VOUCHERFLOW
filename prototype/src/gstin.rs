@@ -16,8 +16,8 @@
 use crate::{db, es, firm, qj, s, App};
 use rusqlite::params;
 use serde_json::{json, Value};
+use std::io::Read as _;
 use std::sync::Mutex;
-use std::time::Duration;
 
 /// The GSTIN whose captcha is on screen, and the portal cookie that goes with that captcha.
 static PEND: Mutex<Option<(String, String)>> = Mutex::new(None);
@@ -182,10 +182,6 @@ fn b64(data: &[u8]) -> String {
     out
 }
 
-fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(30)).build()
-}
-
 fn public_allowed(app: &App) -> Result<(), String> {
     if !crate::portal::office(&app.dir).public_search {
         return Err("Public GSTIN search is off. Switch it on in S1 (office setting).".into());
@@ -199,35 +195,39 @@ pub fn captcha(app: &App, g: &str) -> Result<Value, String> {
     let info = check(g)?;
     let g = s(&info, "gstin");
     let cf = cfg(&app.dir);
-    let url = format!("{}?rnd={}", s(&cf, "captcha_url"), chrono::Local::now().timestamp_millis());
+    let base = s(&cf, "captcha_url");
+    let url = format!("{base}{}rnd={}", if base.contains('?') { '&' } else { '?' }, chrono::Local::now().timestamp_millis());
     crate::ai::url_ok(&url)?;
-    let r = agent().get(&url).set("Referer", &s(&cf, "referer")).call().map_err(|e| format!("The portal did not answer: {e}"))?;
+    let r = crate::ai::agent(30).get(&url).set("Referer", &s(&cf, "referer")).call().map_err(|e| format!("The portal did not answer: {e}"))?;
     let cookie = r.all("set-cookie").iter().filter_map(|x| x.split(';').next()).map(str::trim).collect::<Vec<_>>().join("; ");
     let ctype = r.content_type().to_string();
     let mut buf = vec![];
-    std::io::Read::read_to_end(&mut r.into_reader().take(2_000_000), &mut buf).map_err(es)?;
+    r.into_reader().take(2_000_000).read_to_end(&mut buf).map_err(es)?;
     *PEND.lock().unwrap() = Some((g.clone(), cookie));
     let ctype = if ctype.starts_with("image/") { ctype } else { "image/png".into() };
     Ok(json!({"gstin": g, "image": format!("data:{ctype};base64,{}", b64(&buf)), "info": info}))
 }
 
-use std::io::Read as _;
-
 /// Step 2: the operator typed the captcha. Sends the search and stores the answer.
 pub fn answer(app: &App, g: &str, typed: &str) -> Result<Value, String> {
     public_allowed(app)?;
     let g = g.trim().to_uppercase();
-    let (pg, cookie) = PEND.lock().unwrap().take().ok_or("Ask for a captcha first")?;
-    if pg != g {
-        return Err("The captcha on screen is for another GSTIN. Ask for a new captcha.".into());
-    }
     if typed.trim().is_empty() {
         return Err("Type the characters shown in the captcha image".into());
     }
+    // the captcha is used once; it stays on hand only when the request was for another GSTIN
+    let (_, cookie) = {
+        let mut p = PEND.lock().unwrap();
+        match p.as_ref() {
+            None => return Err("Ask for a captcha first".into()),
+            Some((pg, _)) if *pg != g => return Err("The captcha on screen is for another GSTIN. Ask for a new captcha.".into()),
+            _ => p.take().unwrap(),
+        }
+    };
     let cf = cfg(&app.dir);
     let url = s(&cf, "search_url");
     crate::ai::url_ok(&url)?;
-    let mut rq = agent().post(&url).set("Referer", &s(&cf, "referer")).set("Content-Type", "application/json");
+    let mut rq = crate::ai::agent(30).post(&url).set("Referer", &s(&cf, "referer")).set("Content-Type", "application/json");
     if !cookie.is_empty() {
         rq = rq.set("Cookie", &cookie);
     }
@@ -248,7 +248,7 @@ pub fn answer(app: &App, g: &str, typed: &str) -> Result<Value, String> {
 /// Names left in the portal inbox by a signed-in portal session (files gstin_names_*.json). Each file is
 /// read once and moved to the done folder.
 pub fn collect(app: &App) -> Result<Value, String> {
-    let dir = crate::portal::inbox_dir(app);
+    let dir = crate::portal::inbox(app);
     let (mut saved, mut named) = (0, 0);
     for e in std::fs::read_dir(&dir).map(|r| r.flatten().collect::<Vec<_>>()).unwrap_or_default() {
         let p = e.path();

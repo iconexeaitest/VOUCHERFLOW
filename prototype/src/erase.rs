@@ -17,6 +17,13 @@ fn stem(file: &str) -> String {
     file.trim_end_matches(".vfw").to_string()
 }
 
+/// A plain file name only: no folder, no drive, and a stem that cannot point at the shared folders
+/// (".vfw" or "..vfw" would name the whole outbox; "a.vfw.vfw" would name client "a").
+fn valid_file(file: &str) -> bool {
+    let st = stem(file);
+    !file.contains(['/', '\\', ':']) && file.ends_with(".vfw") && !st.is_empty() && !st.starts_with('.') && st.len() + 4 == file.len()
+}
+
 /// Every path that belongs to this client. Only paths that exist are listed.
 fn paths(app: &App, file: &str) -> Vec<PathBuf> {
     let ws = app.ws_path(file);
@@ -40,7 +47,7 @@ fn size(p: &Path) -> u64 {
 
 /// What erasure would remove, and what the workspace says about retention (signed-off periods, posted vouchers).
 pub fn preview(app: &App, file: &str) -> Result<Value, String> {
-    if file.contains(['/', '\\']) || !file.ends_with(".vfw") {
+    if !valid_file(file) {
         return Err("Not a workspace file name".into());
     }
     let ws = app.ws_path(file);
@@ -98,4 +105,16 @@ pub fn erase(app: &mut App, b: &Value) -> Result<Value, String> {
     firm::glog_add(&app.actor, "client.erase", &format!("client {tag}: {removed} file(s) or folder(s), {bytes} bytes, {patterns} firm pattern(s) erased; retention confirmed by the operator"))?;
     Ok(json!({"erased": true, "certificate": {"client_tag": tag, "erased_at": when, "erased_by": app.actor, "items": removed, "bytes": bytes, "firm_patterns": patterns,
         "statement": "The client's workspace, folders and firm-store patterns were deleted from this PC. Backups held elsewhere (other PCs, drives, e-mail) are not reached by this action."}}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn file_names() {
+        assert!(valid_file("alpha_traders_202627.vfw"));
+        for bad in [".vfw", "..vfw", "a.vfw.vfw", "../a.vfw", "a\\b.vfw", "C:a.vfw", "a.db", ".hidden.vfw"] {
+            assert!(!valid_file(bad), "{bad}");
+        }
+    }
 }

@@ -602,8 +602,9 @@ def run_v6(data):
     seen = svc_stats(SVC)["ai_calls"]
     rb = call("/api/chain/run", {"chain": "C1"})
     seen2 = svc_stats(SVC)["ai_calls"]
-    check(len(susp) >= 2 and rb.get("ai_calls") == 1 and str(rb.get("outcome", "")).startswith("stopped: AI budget reached") and seen2 - seen == 1,
-          "with the AI budget at 1 the chain makes exactly one call and stops with 'AI budget reached' (the provider saw one request)", (len(susp), rb.get("ai_calls"), rb.get("outcome"), seen, seen2))
+    gate_b = (rb.get("steps") or [{}])[-1]
+    check(len(susp) >= 2 and rb.get("ai_calls") == 1 and str(rb.get("outcome", "")).startswith("stopped: AI budget reached") and seen2 - seen == 1 and gate_b.get("agent") == "Gate" and "skipped" not in gate_b and "out" in gate_b,
+          "with the AI budget at 1 the chain makes exactly one call and stops with 'AI budget reached' (the provider saw one request); the Gate still counts", (len(susp), rb.get("ai_calls"), rb.get("outcome"), seen, seen2, gate_b))
     # ---------- cross-client learning: two clients decide the same counterparty the same way, a third borrows it
     firm_before = call("/api/chain")
     p_files = []
@@ -669,10 +670,11 @@ def run_v6(data):
     c1 = call("/api/gstin/captcha", {"gstin": g})
     bad = call("/api/gstin/answer", {"gstin": g, "captcha": "ZZZZZ"})
     c2 = call("/api/gstin/captcha", {"gstin": g})
+    blank = call("/api/gstin/answer", {"gstin": g, "captcha": "  "})  # an empty answer keeps the captcha on hand
     good = call("/api/gstin/answer", {"gstin": g, "captcha": "AB12C"})
     named = [d_ for d_ in call("/api/docs?kind=sales") if d_["gstin"] == g]
-    check(str(c1.get("image", "")).startswith("data:image/png;base64,") and "Invalid Captcha" in bad.get("error", "") and good.get("record", {}).get("legal") == "ANGU MARK COMPANY" and named and named[0]["party"] == "ANGU MARK COMPANY",
-          "a wrong captcha is refused; the right one stores the name and fills the GSTR-1 document's party", (bad, good, [d_["party"] for d_ in named]))
+    check(str(c1.get("image", "")).startswith("data:image/png;base64,") and "Invalid Captcha" in bad.get("error", "") and "Type the characters" in blank.get("error", "") and good.get("record", {}).get("legal") == "ANGU MARK COMPANY" and named and named[0]["party"] == "ANGU MARK COMPANY",
+          "a wrong captcha is refused; an empty one keeps the captcha; the right one stores the name and fills the GSTR-1 document's party", (bad, blank, good, [d_["party"] for d_ in named]))
     s1 = svc_stats(PORTAL)
     g2_file = new_client("Mannar and Company")
     imp("gstr1_other.json", gstr1([g]))
@@ -700,8 +702,11 @@ def run_v6(data):
     name = pv.get("name", "")
     e1 = call("/api/client/erase", {"file": victim, "confirm": "Some Other Client", "retention_ok": True})
     e2 = call("/api/client/erase", {"file": victim, "confirm": name, "retention_ok": False})
-    check(any(p_.get("path") == ws_path for p_ in pv.get("paths", [])) and "Type the client's name" in e1.get("error", "") and "retention" in e2.get("error", "") and os.path.exists(ws_path),
-          "erase preview lists the workspace path; a wrong typed name and an unconfirmed retention period are both refused", (pv.get("paths"), e1, e2))
+    # a file named ".vfw" would make the stem empty and point at the whole outbox: refused
+    odd = os.path.join(data, "clients", ".vfw"); open(odd, "wb").close()
+    e0 = call("/api/client/erase?file=.vfw"); os.remove(odd)
+    check(any(p_.get("path") == ws_path for p_ in pv.get("paths", [])) and "Type the client's name" in e1.get("error", "") and "retention" in e2.get("error", "") and os.path.exists(ws_path) and "Not a workspace" in e0.get("error", ""),
+          "erase preview lists the workspace path; a wrong typed name, an unconfirmed retention period and a file name that points at shared folders are all refused", (pv.get("paths"), e1, e2, e0))
     call("/api/client/open", {"file": t_file})
     pat_before = call("/api/chain")
     call("/api/client/open", {"file": victim})
