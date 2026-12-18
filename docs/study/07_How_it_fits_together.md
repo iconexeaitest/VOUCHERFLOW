@@ -91,7 +91,7 @@ This part joins the other six. It shows how one click in the window travels thro
 **Hop 1: the window sends the file.** The helper `api()` adds the token header and sends the file bytes as the body.
 
 
-**Code (verbatim, lines 331–336 of prototype/ui/index.html):**
+**Code (verbatim, lines 333–338 of prototype/ui/index.html):**
 
 ```javascript
 async function api(path,body,raw){
@@ -106,7 +106,7 @@ async function api(path,body,raw){
 
 **Hop 2: the server checks the request.** Before any route runs, the request must pass the checks below or it ends there. (The Host check comes just before, at line 2224; section 3 shows it.)
 
-**Code (verbatim, lines 2253–2263 of prototype/src/main.rs):**
+**Code (verbatim, lines 2295–2305 of prototype/src/main.rs):**
 
 ```rust
         if !ct_eq(&tok, &token) {
@@ -126,7 +126,7 @@ async function api(path,body,raw){
 
 **Hop 3: the route picks the function.**
 
-**Code (verbatim, lines 1731–1731 of prototype/src/main.rs):**
+**Code (verbatim, lines 1750–1750 of prototype/src/main.rs):**
 
 ```rust
         ("POST", "/api/import") => ok(import(app, q, body)?),
@@ -136,7 +136,7 @@ async function api(path,body,raw){
 
 **Hop 4: the file is hashed and checked for duplicates.**
 
-**Code (verbatim, lines 205–213 of prototype/src/main.rs):**
+**Code (verbatim, lines 208–216 of prototype/src/main.rs):**
 
 ```rust
         return Err("Files above 40 MB are not accepted in the prototype".into());
@@ -154,7 +154,7 @@ async function api(path,body,raw){
 
 **Hop 5 and 6: the rules are loaded, then every row is classified and stored.**
 
-**Code (verbatim, lines 334–351 of prototype/src/main.rs):**
+**Code (verbatim, lines 342–359 of prototype/src/main.rs):**
 
 ```rust
         let (rules, memory, global, lib) = load_rules(c)?;
@@ -262,7 +262,7 @@ The order is fixed: client rules (lowest priority number first, longer pattern f
 
 **Hop 1 and 2: validate and back up.** The route is `("POST", "/api/post") => ok(post(app, &bj()?)?)` (line 1886).
 
-**Code (verbatim, lines 833–860 of prototype/src/main.rs):**
+**Code (verbatim, lines 852–879 of prototype/src/main.rs):**
 
 ```rust
 fn post(app: &App, body: &Value) -> Result<Value, String> {
@@ -299,7 +299,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
 
 **Hop 3 and 4: build everything, then ask Tally what it has.** Building first means the masters can be worked out for the whole batch.
 
-**Code (verbatim, lines 872–897 of prototype/src/main.rs):**
+**Code (verbatim, lines 891–916 of prototype/src/main.rs):**
 
 ```rust
     // build every voucher first, so the masters they need can be created before any entry is sent
@@ -334,7 +334,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
 
 **Hop 5 and 6: create the missing masters before any entry.**
 
-**Code (verbatim, lines 907–947 of prototype/src/main.rs):**
+**Code (verbatim, lines 926–966 of prototype/src/main.rs):**
 
 ```rust
             if !needs.is_empty() {
@@ -384,7 +384,7 @@ A master counts as created only when Tally lists it on the second read-back. A f
 
 **Hop 7: post each voucher, or queue it.**
 
-**Code (verbatim, lines 1060–1076 of prototype/src/main.rs):**
+**Code (verbatim, lines 1079–1095 of prototype/src/main.rs):**
 
 ```rust
         match target.as_str() {
@@ -434,7 +434,7 @@ pub fn post_raw(host: &str, port: &str, body: &str, timeout_s: u64, utf16: bool)
 
 **Hop 8: the XML fallback file.** One file holds the masters first and the vouchers after, because TallyPrime reads an import file from top to bottom.
 
-**Code (verbatim, lines 1109–1121 of prototype/src/main.rs):**
+**Code (verbatim, lines 1128–1140 of prototype/src/main.rs):**
 
 ```rust
     if !batch_xml.is_empty() {
@@ -487,7 +487,7 @@ pub fn post_raw(host: &str, port: &str, body: &str, timeout_s: u64, utf16: bool)
 
 **Hop 1: the key is caught.** The handler sits on `document`, so it works on every screen. Ctrl+F goes to the screen's own filter box if it already holds text; otherwise it opens the bar in find mode.
 
-**Code (verbatim, lines 1391–1393 of prototype/ui/index.html):**
+**Code (verbatim, lines 1481–1483 of prototype/ui/index.html):**
 
 ```javascript
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();palette();}
@@ -499,7 +499,7 @@ document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLower
 
 **Hop 2 and 3: screens first, data after a pause.**
 
-**Code (verbatim, lines 1385–1385 of prototype/ui/index.html):**
+**Code (verbatim, lines 1475–1475 of prototype/ui/index.html):**
 
 ```javascript
   const find=()=>{clearTimeout(tm);const t=inp.value.trim();if(t.length<2||!S.meta){data=[];draw();return;}const my=++seq;tm=setTimeout(async()=>{const r=await api(`/api/search?q=${encodeURIComponent(t)}`).catch(()=>[]);if(my===seq){data=r;draw();}},200);};
@@ -533,14 +533,14 @@ Typing `4,20,000` becomes 42,000,000 paise (`amt`), so the search also matches d
 
 **Hop 6 and 7: the hit sets the filter, the grid applies it.**
 
-**Code (verbatim, lines 1384–1384 of prototype/ui/index.html):**
+**Code (verbatim, lines 1474–1474 of prototype/ui/index.html):**
 
 ```javascript
   const pick=h=>{close();if(h.kind!=="Screen"){CTX["q_"+h.ref]=h.q;if(h.account)CTX.acct=h.account;}go(h.ref);};
 ```
 
 
-**Code (verbatim, lines 459–459 of prototype/ui/index.html):**
+**Code (verbatim, lines 461–461 of prototype/ui/index.html):**
 
 ```javascript
   const fin=host.querySelector(".gfilt input"),fnote=host.querySelector(".gfilt span");g.all=[];g.q=CTX["q_"+(o.fkey||CUR)]||"";fin.value=g.q;
@@ -572,7 +572,7 @@ Typing `4,20,000` becomes 42,000,000 paise (`amt`), so the search also matches d
 
 The user may paste any folder as the data folder. The default sits beside the program, not on C: (the installer puts the program under `%LOCALAPPDATA%\Programs\VoucherFlow`, and the first-run default is a `data` folder inside the program folder). Each client may also have its own folder (`client_folders.json`, read by `client_root()`), so a synced drive can hold the data while programs stay on a local drive.
 
-**Code (verbatim, lines 2098–2130 of prototype/src/main.rs):**
+**Code (verbatim, lines 2140–2172 of prototype/src/main.rs):**
 
 ```rust
 /// `VoucherFlow.json` next to the program: {"data_dir": "<any folder the user pasted>"}.
@@ -621,7 +621,7 @@ fn data_dir() -> PathBuf {
 
 Each Windows user has one 64-hex-character key. It is stored in Windows Credential Manager under the name `VoucherFlow/db_key`.
 
-**Code (verbatim, lines 2159–2180 of prototype/src/main.rs):**
+**Code (verbatim, lines 2201–2222 of prototype/src/main.rs):**
 
 ```rust
 /// The workspace key for this Windows user: read from Credential Manager, or made once and stored there.
@@ -679,7 +679,7 @@ fn machine_key(dir: &Path) -> String {
 
 SQLCipher then uses the key in `PRAGMA key`:
 
-**Code (verbatim, lines 131–141 of prototype/src/db.rs):**
+**Code (verbatim, lines 140–150 of prototype/src/db.rs):**
 
 ```rust
 fn apply_key(c: &Connection, k: &str) -> rusqlite::Result<()> {
@@ -699,7 +699,7 @@ fn apply_key(c: &Connection, k: &str) -> rusqlite::Result<()> {
 
 ### 3.3 `main()`: single instance, port and token
 
-**Code (verbatim, lines 2182–2216 of prototype/src/main.rs):**
+**Code (verbatim, lines 2224–2258 of prototype/src/main.rs):**
 
 ```rust
 fn main() {
@@ -750,7 +750,7 @@ fn main() {
 
 ### 3.4 The serve loop: Host, token, Origin, headers
 
-**Code (verbatim, lines 2218–2243 of prototype/src/main.rs):**
+**Code (verbatim, lines 2260–2285 of prototype/src/main.rs):**
 
 ```rust
     let mut serve = move || {
@@ -792,7 +792,7 @@ Lines 2244–2263 (shown in Trace A) then serve the page for `GET /`, return 404
 
 ### 3.5 Constant-time compare
 
-**Code (verbatim, lines 2094–2096 of prototype/src/main.rs):**
+**Code (verbatim, lines 2136–2138 of prototype/src/main.rs):**
 
 ```rust
 fn ct_eq(a: &str, b: &str) -> bool {
@@ -804,7 +804,7 @@ It ORs together the XOR of each byte pair. The result is 0 only if every byte ma
 
 ### 3.6 Window and shutdown
 
-**Code (verbatim, lines 2273–2282 of prototype/src/main.rs):**
+**Code (verbatim, lines 2315–2324 of prototype/src/main.rs):**
 
 ```rust
     #[cfg(windows)]

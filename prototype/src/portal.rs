@@ -64,8 +64,13 @@ const RECIPE: &str = r##"{
 // ------------------------------------------------------------------ office switch and route
 
 #[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default)]
 pub struct Office {
     pub enabled: bool,
+    /// Public Search Taxpayer (no login, operator types each captcha). Separate switch, OFF by default.
+    pub public_search: bool,
+    pub public_by: String,
+    pub public_at: String,
     pub reference: String,
     pub on_by: String,
     pub on_at: String,
@@ -209,12 +214,15 @@ fn session_view() -> Value {
 
 // ------------------------------------------------------------------ portal inbox
 
+pub fn inbox_dir(app: &App) -> PathBuf {
+    inbox(app)
+}
 fn inbox(app: &App) -> PathBuf {
     app.client_root().join("portal_inbox").join(app.file.trim_end_matches(".vfw"))
 }
 fn inbox_files(app: &App) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(inbox(app))
-        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().map(|x| x == "json" || x == "zip").unwrap_or(false)).collect())
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && !p.file_name().map(|n| n.to_string_lossy().starts_with("gstin_names_")).unwrap_or(false) && p.extension().map(|x| x == "json" || x == "zip").unwrap_or(false)).collect())
         .unwrap_or_default();
     v.sort();
     v
@@ -223,6 +231,7 @@ fn inbox_files(app: &App) -> Vec<PathBuf> {
 /// Import every file waiting in the portal inbox through the normal import path; record the source.
 fn collect(app: &mut App) -> Result<Value, String> {
     app.c()?;
+    let names = crate::gstin::collect(app)?;
     let done = inbox(app).join("imported");
     std::fs::create_dir_all(&done).map_err(es)?;
     let mut out = vec![];
@@ -260,7 +269,7 @@ fn collect(app: &mut App) -> Result<Value, String> {
         }
         std::fs::rename(&p, done.join(&fname)).ok();
     }
-    Ok(json!({"imported": out}))
+    Ok(json!({"imported": out, "gstin_names": names}))
 }
 
 // ------------------------------------------------------------------ routes
@@ -293,6 +302,15 @@ pub fn route(app: &mut App, method: &str, path: &str, body: &[u8]) -> Result<Out
                 save_office(&app.dir, &o)?;
                 audit_if_open(app, "portal.office_off", &format!("reference kept: {}", o.reference));
             }
+            Ok(Out::J(route_state(app)))
+        }
+        ("POST", "/api/route/public_search") => {
+            let mut o = office(&app.dir);
+            o.public_search = bl("on");
+            o.public_by = app.actor.clone();
+            o.public_at = db::now();
+            save_office(&app.dir, &o)?;
+            audit_if_open(app, if o.public_search { "gstin.public_on" } else { "gstin.public_off" }, "public Search Taxpayer, no login, captcha typed by the operator");
             Ok(Out::J(route_state(app)))
         }
         ("POST", "/api/route/client") => {
@@ -367,6 +385,9 @@ fn start(app: &mut App, b: &Value) -> Result<Out, String> {
         return Err("A portal session is already open. Finish or stop it first.".into());
     }
     let check = s(b, "mode") == "check";
+    let mut gstins: Vec<String> = b.get("gstins").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|g| g.trim().to_uppercase())).collect()).unwrap_or_default();
+    gstins.retain(|g| crate::gstin::check(g).is_ok());
+    gstins.truncate(200);
     let user = s(b, "user").trim().to_string();
     let pass = s(b, "password");
     let mut months: Vec<String> = b.get("months").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
@@ -377,7 +398,7 @@ fn start(app: &mut App, b: &Value) -> Result<Out, String> {
         if user.is_empty() || pass.is_empty() {
             return Err("Give the client's portal user name and password. The password is used for this session only and is not stored.".into());
         }
-        if months.is_empty() || rets.is_empty() {
+        if gstins.is_empty() && (months.is_empty() || rets.is_empty()) {
             return Err("Choose at least one month and one return".into());
         }
         db::meta_set(app.c()?, "portal_user", &user).map_err(es)?;
@@ -387,11 +408,11 @@ fn start(app: &mut App, b: &Value) -> Result<Out, String> {
     let job = Arc::new(Job { st: Mutex::new(St { client: app.meta("client_name"), started: db::now(), ..Default::default() }), answer: Mutex::new(None), stop: AtomicBool::new(false) });
     job.set("starting", "Opening the browser");
     *JOB.lock().unwrap() = Some(job.clone());
-    app.audit("portal.session", &if check { "check portal access (sign-in page only)".to_string() } else { format!("returns {} months {} user {user}", rets.join(","), months.join(",")) })?;
+    app.audit("portal.session", &if check { "check portal access (sign-in page only)".to_string() } else { format!("returns {} months {} user {user}; GSTIN names {}", rets.join(","), months.join(","), gstins.len()) })?;
     let rc = recipe(&app.dir);
     let dir = app.dir.clone();
     std::thread::spawn(move || {
-        let task = Task { rc, dl, user, pass, months, rets, check };
+        let task = Task { rc, dl, user, pass, months, rets, check, gstins };
         let mut drv: Option<Cdp> = None;
         let r = task.run(&job, &mut drv);
         if let Some(d) = drv.as_mut() {
@@ -438,6 +459,7 @@ struct Task {
     months: Vec<String>,
     rets: Vec<String>,
     check: bool,
+    gstins: Vec<String>,
 }
 
 fn list(v: &Value) -> Vec<String> {
@@ -496,6 +518,7 @@ impl Task {
             d.click(&[sel]).ok();
         }
         let pace = Duration::from_secs(self.rc.get("pace_seconds").and_then(|x| x.as_u64()).unwrap_or(3));
+        let names = self.search_names(job, d, pace)?;
         let (mut got, mut later) = (0, vec![]);
         for r in &self.rets {
             for m in &self.months {
@@ -515,10 +538,40 @@ impl Task {
             }
         }
         let mut msg = format!("{got} file(s) downloaded to the portal inbox. Import them with 'Import downloaded files'.");
+        if !self.gstins.is_empty() {
+            msg += &format!(" {names} of {} GSTIN name(s) found; S1 reads them in with 'Read names from the session'.", self.gstins.len());
+        }
         if !later.is_empty() {
             msg += &format!(" The portal is still preparing: {}. Run the session again in about 20 minutes to collect them.", later.join(", "));
         }
         Ok(msg)
+    }
+
+    /// Signed-in Search Taxpayer: no captcha after sign-in. The page's own fetch carries the session cookie.
+    /// Answers go to gstin_names_<time>.json in the portal inbox; nothing else is written.
+    fn search_names(&self, job: &Job, d: &mut Cdp, pace: Duration) -> Result<usize, Fail> {
+        if self.gstins.is_empty() {
+            return Ok(0);
+        }
+        let url = crate::gstin::cfg(Path::new("")).get("auth_search_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let url = self.rc.get("auth_search_url").and_then(|x| x.as_str()).map(String::from).unwrap_or(url);
+        let mut found = vec![];
+        for g in &self.gstins {
+            self.guard(job, d)?;
+            job.set("searching", &format!("GSTIN name {g}"));
+            let js = format!("(async()=>{{try{{const r=await fetch({},{{method:'POST',credentials:'include',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{gstin:{}}})}});return await r.text();}}catch(e){{return ''}}}})()", serde_json::to_string(&url).unwrap_or_default(), serde_json::to_string(g).unwrap_or_default());
+            let text = d.eval_str(&js).unwrap_or_default();
+            match serde_json::from_str::<Value>(&text).ok().filter(|v| crate::gstin::from_portal(v).is_some()) {
+                Some(v) => found.push(v),
+                None => job.note(&format!("{g}: no name in the portal's answer")),
+            }
+            std::thread::sleep(pace);
+        }
+        if !found.is_empty() {
+            let f = self.dl.join(format!("gstin_names_{}.json", chrono::Local::now().format("%Y%m%d_%H%M%S")));
+            std::fs::write(&f, serde_json::to_string_pretty(&found).unwrap_or_default()).map_err(|e| Fail::Other(e.to_string()))?;
+        }
+        Ok(found.len())
     }
 
     fn sign_in(&self, job: &Job, d: &mut Cdp) -> Result<(), Fail> {

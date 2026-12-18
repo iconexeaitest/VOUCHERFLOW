@@ -1,0 +1,293 @@
+//! Lookup agent: party names for GSTINs. GSTR-1 JSON gives the buyer's GSTIN but not the name.
+//! Cheapest source first:
+//!   1. Offline check: check digit, state code, PAN inside the GSTIN.
+//!   2. The firm-wide name table (`gname` in firm.vfdb): each GSTIN is fetched once and reused for every client.
+//!   3. This client's own records: another document with the same GSTIN and a name.
+//!   4. The portal. Two ways:
+//!      a. Public Search Taxpayer page, no login. VoucherFlow shows the portal's captcha image and the
+//!      operator types it. VoucherFlow never reads, solves or guesses a captcha. One search per captcha.
+//!      This has its own office switch (S1), OFF by default. It needs no written-permission reference
+//!      because it uses no login.
+//!      b. When the client's route is the automated portal session, the session searches the names after
+//!      sign-in (no captcha on the signed-in page) and leaves them in the portal inbox; `collect` reads them.
+//!
+//! A cancelled or suspended GSTIN is reported, because input tax credit on it is at risk.
+
+use crate::{db, es, firm, qj, s, App};
+use rusqlite::params;
+use serde_json::{json, Value};
+use std::sync::Mutex;
+use std::time::Duration;
+
+/// The GSTIN whose captcha is on screen, and the portal cookie that goes with that captcha.
+static PEND: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+const SEARCH: &str = r#"{
+ "captcha_url": "https://services.gst.gov.in/services/captcha",
+ "search_url": "https://services.gst.gov.in/services/api/search/taxpayerDetails",
+ "auth_search_url": "https://services.gst.gov.in/services/auth/api/search/tp",
+ "referer": "https://services.gst.gov.in/services/searchtp"
+}"#;
+
+/// Search settings: the built-in defaults, overridden key by key by `gstin_search.json` in the data folder.
+pub fn cfg(dir: &std::path::Path) -> Value {
+    let mut v: Value = serde_json::from_str(SEARCH).unwrap_or(json!({}));
+    if let Some(o) = std::fs::read_to_string(dir.join("gstin_search.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+        if let (Some(m), Some(src)) = (v.as_object_mut(), o.as_object()) {
+            for (k, x) in src {
+                m.insert(k.clone(), x.clone());
+            }
+        }
+    }
+    v
+}
+
+/// What the GSTIN itself tells, with no network call.
+pub fn check(g: &str) -> Result<Value, String> {
+    let g = g.trim().to_uppercase();
+    if g.len() != 15 {
+        return Err(format!("{g}: a GSTIN has 15 characters"));
+    }
+    if !crate::parse::gstin_ok(&g) {
+        return Err(format!("{g}: the check digit is wrong"));
+    }
+    let st: u32 = g[..2].parse().map_err(|_| format!("{g}: the first two characters must be the state code"))?;
+    if !(1..=38).contains(&st) && st != 97 && st != 99 {
+        return Err(format!("{g}: {st:02} is not a state code"));
+    }
+    let pan = &g[2..12];
+    let holder = match pan.as_bytes()[3] {
+        b'C' => "Company",
+        b'P' => "Individual",
+        b'H' => "HUF",
+        b'F' => "Firm or LLP",
+        b'A' => "Association of persons",
+        b'T' => "Trust",
+        b'B' => "Body of individuals",
+        b'L' => "Local authority",
+        b'J' => "Artificial juridical person",
+        b'G' => "Government",
+        _ => "Other",
+    };
+    Ok(json!({"gstin": g, "state": format!("{st:02}"), "pan": pan, "holder": holder}))
+}
+
+/// One portal answer in the shape VoucherFlow keeps. Accepts the public and the signed-in search answers.
+pub fn from_portal(v: &Value) -> Option<Value> {
+    let v = v.get("data").filter(|d| d.is_object()).unwrap_or(v);
+    let legal = s(v, "lgnm");
+    let g = s(v, "gstin").to_uppercase();
+    if legal.is_empty() || g.len() != 15 {
+        return None;
+    }
+    Some(json!({"gstin": g, "legal": legal.trim(), "trade": s(v, "tradeNam").trim(), "status": s(v, "sts"), "constitution": s(v, "ctb"), "reg_date": s(v, "rgdt"), "cancel_date": s(v, "cxdt"), "taxpayer_type": s(v, "dty"), "jurisdiction": s(v, "stj")}))
+}
+
+pub fn cached(g: &str) -> Option<Value> {
+    let f = firm::open().ok()?;
+    qj(&f, "SELECT * FROM gname WHERE gstin=?1", &[&g.to_uppercase()]).ok()?.pop()
+}
+
+/// The name the books use for this GSTIN: the legal name, or the trade name when the client chose that in S1.
+pub fn party_name(c: &rusqlite::Connection, rec: &Value) -> String {
+    let trade = s(rec, "trade");
+    if db::meta_get(c, "gstin_name_use") == "trade" && !trade.is_empty() {
+        trade
+    } else {
+        s(rec, "legal")
+    }
+}
+
+/// Stores one name record in the firm table and fills this client's documents that lack a name.
+pub fn save(app: &App, rec: &Value, source: &str) -> Result<i64, String> {
+    let f = firm::open()?;
+    f.execute(
+        "INSERT INTO gname(gstin,legal,trade,status,constitution,reg_date,cancel_date,taxpayer_type,jurisdiction,source,fetched) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+         ON CONFLICT(gstin) DO UPDATE SET legal=?2,trade=?3,status=?4,constitution=?5,reg_date=?6,cancel_date=?7,taxpayer_type=?8,jurisdiction=?9,source=?10,fetched=?11",
+        params![s(rec, "gstin"), s(rec, "legal"), s(rec, "trade"), s(rec, "status"), s(rec, "constitution"), s(rec, "reg_date"), s(rec, "cancel_date"), s(rec, "taxpayer_type"), s(rec, "jurisdiction"), source, db::now()],
+    )
+    .map_err(es)?;
+    let mut n = 0;
+    if let Some(c) = &app.conn {
+        let name = party_name(c, rec);
+        n = c.execute("UPDATE doc SET party=?1 WHERE gstin=?2 AND COALESCE(party,'')=''", params![name, s(rec, "gstin")]).map_err(es)? as i64;
+        app.audit("gstin.name", &format!("{} -> {name} ({source}); {n} document(s) named", s(rec, "gstin")))?;
+    }
+    Ok(n)
+}
+
+/// The Lookup agent's offline pass: names from the firm table and from this client's own records.
+/// Returns what it filled, the GSTINs still without a name (the queue), bad GSTINs and inactive ones.
+pub fn fill(app: &App) -> Result<Value, String> {
+    let c = app.c()?;
+    let open = qj(c, "SELECT gstin, COUNT(*) docs, SUM(total) value FROM doc WHERE COALESCE(gstin,'')<>'' AND COALESCE(party,'')='' GROUP BY gstin ORDER BY value DESC", &[])?;
+    let (mut filled, mut queue, mut bad) = (0i64, vec![], vec![]);
+    for r in &open {
+        let g = s(r, "gstin");
+        if let Err(e) = check(&g) {
+            bad.push(json!({"gstin": g, "why": e}));
+            continue;
+        }
+        if let Some(rec) = cached(&g) {
+            filled += c.execute("UPDATE doc SET party=?1 WHERE gstin=?2 AND COALESCE(party,'')=''", params![party_name(c, &rec), g]).map_err(es)? as i64;
+            continue;
+        }
+        let own: Option<String> = c.query_row("SELECT party FROM doc WHERE gstin=?1 AND COALESCE(party,'')<>'' ORDER BY id DESC LIMIT 1", [&g], |x| x.get(0)).ok();
+        if let Some(p) = own {
+            filled += c.execute("UPDATE doc SET party=?1 WHERE gstin=?2 AND COALESCE(party,'')=''", params![p, g]).map_err(es)? as i64;
+            continue;
+        }
+        queue.push(json!({"gstin": g, "docs": r["docs"], "value": r["value"], "state": &g[..2]}));
+    }
+    let mut inactive = vec![];
+    for r in qj(c, "SELECT DISTINCT gstin FROM doc WHERE COALESCE(gstin,'')<>''", &[])? {
+        if let Some(rec) = cached(&s(&r, "gstin")) {
+            let st = s(&rec, "status");
+            if !st.is_empty() && !st.eq_ignore_ascii_case("Active") {
+                inactive.push(json!({"gstin": s(&rec, "gstin"), "name": s(&rec, "legal"), "status": st, "cancel_date": s(&rec, "cancel_date")}));
+            }
+        }
+    }
+    if filled > 0 {
+        app.audit("gstin.fill", &format!("{filled} document(s) named from the firm name table or own records"))?;
+    }
+    Ok(json!({"filled": filled, "queue": queue, "bad": bad, "inactive": inactive}))
+}
+
+/// GSTINs of this client with their stored names (for the S1 table).
+pub fn table(app: &App) -> Result<Value, String> {
+    let c = app.c()?;
+    let mut rows = vec![];
+    for r in qj(c, "SELECT gstin, MAX(party) party, COUNT(*) docs, SUM(total) value FROM doc WHERE COALESCE(gstin,'')<>'' GROUP BY gstin ORDER BY value DESC", &[])? {
+        let rec = cached(&s(&r, "gstin")).unwrap_or(json!({}));
+        rows.push(json!({"gstin": r["gstin"], "party": r["party"], "docs": r["docs"], "value": r["value"], "legal": rec["legal"], "trade": rec["trade"], "status": rec["status"], "source": rec["source"], "fetched": rec["fetched"]}));
+    }
+    let o = crate::portal::office(&app.dir);
+    Ok(json!({"rows": rows, "public_search": o.public_search, "route": crate::portal::route_of(app), "use": db::meta_get(c, "gstin_name_use")}))
+}
+
+fn b64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for ch in data.chunks(3) {
+        let n = (ch[0] as u32) << 16 | (*ch.get(1).unwrap_or(&0) as u32) << 8 | *ch.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            if k <= ch.len() {
+                out.push(T[(n >> (18 - 6 * k) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(30)).build()
+}
+
+fn public_allowed(app: &App) -> Result<(), String> {
+    if !crate::portal::office(&app.dir).public_search {
+        return Err("Public GSTIN search is off. Switch it on in S1 (office setting).".into());
+    }
+    Ok(())
+}
+
+/// Step 1 of a public search: fetch the portal's captcha image for the operator to read.
+pub fn captcha(app: &App, g: &str) -> Result<Value, String> {
+    public_allowed(app)?;
+    let info = check(g)?;
+    let g = s(&info, "gstin");
+    let cf = cfg(&app.dir);
+    let url = format!("{}?rnd={}", s(&cf, "captcha_url"), chrono::Local::now().timestamp_millis());
+    crate::ai::url_ok(&url)?;
+    let r = agent().get(&url).set("Referer", &s(&cf, "referer")).call().map_err(|e| format!("The portal did not answer: {e}"))?;
+    let cookie = r.all("set-cookie").iter().filter_map(|x| x.split(';').next()).map(str::trim).collect::<Vec<_>>().join("; ");
+    let ctype = r.content_type().to_string();
+    let mut buf = vec![];
+    std::io::Read::read_to_end(&mut r.into_reader().take(2_000_000), &mut buf).map_err(es)?;
+    *PEND.lock().unwrap() = Some((g.clone(), cookie));
+    let ctype = if ctype.starts_with("image/") { ctype } else { "image/png".into() };
+    Ok(json!({"gstin": g, "image": format!("data:{ctype};base64,{}", b64(&buf)), "info": info}))
+}
+
+use std::io::Read as _;
+
+/// Step 2: the operator typed the captcha. Sends the search and stores the answer.
+pub fn answer(app: &App, g: &str, typed: &str) -> Result<Value, String> {
+    public_allowed(app)?;
+    let g = g.trim().to_uppercase();
+    let (pg, cookie) = PEND.lock().unwrap().take().ok_or("Ask for a captcha first")?;
+    if pg != g {
+        return Err("The captcha on screen is for another GSTIN. Ask for a new captcha.".into());
+    }
+    if typed.trim().is_empty() {
+        return Err("Type the characters shown in the captcha image".into());
+    }
+    let cf = cfg(&app.dir);
+    let url = s(&cf, "search_url");
+    crate::ai::url_ok(&url)?;
+    let mut rq = agent().post(&url).set("Referer", &s(&cf, "referer")).set("Content-Type", "application/json");
+    if !cookie.is_empty() {
+        rq = rq.set("Cookie", &cookie);
+    }
+    let v: Value = match rq.send_json(json!({"gstin": g, "captcha": typed.trim()})) {
+        Ok(r) => r.into_json().map_err(es)?,
+        Err(ureq::Error::Status(code, r)) => r.into_json().unwrap_or(json!({"message": format!("HTTP {code}")})),
+        Err(e) => return Err(format!("The portal did not answer: {e}")),
+    };
+    let Some(rec) = from_portal(&v) else {
+        let why = [s(&v, "message"), s(&v, "errorCode"), s(&v["error"], "message")].into_iter().find(|x| !x.is_empty()).unwrap_or_else(|| "no name in the answer".into());
+        app.audit("gstin.search", &format!("{g}: not found ({why})"))?;
+        return Err(format!("The portal gave no name for {g}: {why}. If the captcha was mistyped, ask for a new one."));
+    };
+    let n = save(app, &rec, "portal public search")?;
+    Ok(json!({"record": rec, "named": n}))
+}
+
+/// Names left in the portal inbox by a signed-in portal session (files gstin_names_*.json). Each file is
+/// read once and moved to the done folder.
+pub fn collect(app: &App) -> Result<Value, String> {
+    let dir = crate::portal::inbox_dir(app);
+    let (mut saved, mut named) = (0, 0);
+    for e in std::fs::read_dir(&dir).map(|r| r.flatten().collect::<Vec<_>>()).unwrap_or_default() {
+        let p = e.path();
+        let n = p.file_name().and_then(|x| x.to_str()).unwrap_or("").to_string();
+        if !(n.starts_with("gstin_names_") && n.ends_with(".json")) {
+            continue;
+        }
+        let list: Vec<Value> = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        for v in &list {
+            if let Some(rec) = from_portal(v) {
+                named += save(app, &rec, "portal session search")?;
+                saved += 1;
+            }
+        }
+        let done = dir.join("done");
+        std::fs::create_dir_all(&done).ok();
+        std::fs::rename(&p, done.join(&n)).ok();
+    }
+    Ok(json!({"saved": saved, "named": named}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn offline_check() {
+        let v = check("33AAACM1234K1ZU").unwrap();
+        assert_eq!((s(&v, "state").as_str(), s(&v, "pan").as_str(), s(&v, "holder").as_str()), ("33", "AAACM1234K", "Company"));
+        assert!(check("33AAACM1234K1ZV").is_err(), "check digit");
+        assert!(check("33AAACM1234K1Z").is_err(), "length");
+    }
+    #[test]
+    fn portal_answer_shape() {
+        let v = json!({"gstin": "33AAACM1234K1ZU", "lgnm": "ALPHA SELLER SERVICES PRIVATE LIMITED", "tradeNam": "ALPHA", "sts": "Active", "ctb": "Private Limited Company", "rgdt": "01/07/2017"});
+        let r = from_portal(&v).unwrap();
+        assert_eq!(s(&r, "legal"), "ALPHA SELLER SERVICES PRIVATE LIMITED");
+        assert_eq!(s(&r, "status"), "Active");
+        assert!(from_portal(&json!({"message": "Invalid Captcha"})).is_none());
+        assert_eq!(b64(b"Man"), "TWFu");
+        assert_eq!(b64(b"Ma"), "TWE=");
+    }
+}

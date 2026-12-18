@@ -26,6 +26,7 @@ VoucherFlow is built as an **auditor's desk**, not a bookkeeping service. The de
 
 - **Hosted convenience.** A cloud product needs no installation and can serve many users at once. VoucherFlow is one user per PC until roles by Windows login (1.0).
 - **Breadth of AI extraction.** Tools built on large models may read more statement and invoice layouts without set-up. VoucherFlow reads text PDFs, OCR scans and defined formats, and learns layouts as profiles.
+- **Straight-through posting.** Some tools read a bank PDF, find the party and its invoices, and create vouchers in Tally while you watch. One example is e1pi, judged from its public page in December 2026; it also settles bills against open invoices (Agst Ref). VoucherFlow chooses to stop for a person before posting, and does not settle bill-wise yet.
 - **Proven at scale.** Commercial tools have live users. VoucherFlow beta 1 has not yet posted to a real TallyPrime company. That is the next test (doc 08).
 
 ## Sources

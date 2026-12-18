@@ -21,7 +21,7 @@ const SHOTS = process.argv[2] || '';
     const title = await p.$eval('.main', m => m.innerText.slice(0, 60)).catch(() => '');
     const bad = await p.$eval('.main', m => { const e = m.querySelector('.msg.err'); return e && m.querySelector('.pagebody') && m.querySelectorAll('.pagebody > *').length === 1 ? e.innerText : ''; }).catch(() => '');
     if (!title.trim()) errs.push(`${id}: empty screen`); else if (bad) errs.push(`${id}: screen failed: ${bad}`); else ok++;
-    if (SHOTS && ['C1', 'C2', 'C3', 'B1', 'B2', 'Q1', 'B4', 'L2', 'L5', 'P5', 'S5', 'R11', 'R12', 'R13', 'R14', 'R15'].includes(id))
+    if (SHOTS && ['C1', 'C2', 'C3', 'B1', 'B2', 'Q1', 'B4', 'L2', 'L5', 'L6', 'P5', 'S5', 'R11', 'R12', 'R13', 'R14', 'R15'].includes(id))
       await p.screenshot({ path: `${SHOTS}/app_${id}.png` });
   }
   // A few v3 actions that need no outside service.
@@ -43,6 +43,18 @@ const SHOTS = process.argv[2] || '';
     else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_B1_split.png` });
     const cancel = await p.$('.dlg .ft button'); if (cancel) await cancel.click();
   }
+  // Chain C1: Run chain in B1 opens a result dialog that ends at the Gate; close it. L6 lists the chain with its run button.
+  if (!(await p.$('#chn'))) errs.push('B1: Run chain button missing');
+  else {
+    await p.click('#chn'); await p.waitForTimeout(2500);
+    const ct = await p.$eval('.dlg', d => d.innerText).catch(() => '');
+    if (!/Gate/.test(ct)) errs.push('B1: Run chain gave no result dialog with the Gate step');
+    else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_B1_chain.png` });
+    const cc = await p.$('.dlg .ft button'); if (cc) await cc.click();
+    await p.waitForTimeout(500);
+  }
+  await p.click('.ri[data-go="L6"]'); await p.waitForTimeout(600);
+  if (!(await p.$('[data-run="C1"]'))) errs.push('L6: no Run button for chain C1');
   // S1: office switch on (terms + reference), route to the automated session, then off again.
   await p.click('.ri[data-go="S1"]'); await p.waitForTimeout(500);
   if (!(await p.$('#rseg button[data-r="browser"][disabled]'))) errs.push('S1: automated route should be disabled while the switch is off');

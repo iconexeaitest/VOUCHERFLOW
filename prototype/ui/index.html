@@ -196,6 +196,8 @@ table.plain select{border:1px solid var(--line);border-radius:3px;padding:3px 6p
 td.sel,th.sel{text-align:center;padding:0}
 td.sel input,th.sel input{margin:0;cursor:pointer;accent-color:var(--ink)}
 .tk.x{color:var(--open)} .tk.e{color:var(--diff)} .tk.n{color:var(--ink3)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:middle}
+.dot.g{background:var(--ok)} .dot.o{background:var(--diff)} .dot.r{background:var(--open)}
 tr.chk td{background:var(--sel)}
 .empty{padding:48px 20px;color:var(--ink2);max-width:640px}
 .empty h3{font:500 15px var(--f-head);margin:0 0 6px;color:var(--ink)}
@@ -372,7 +374,7 @@ const MENU=[
  ["Posting","P",[["P1","Sales"],["P2","Purchases"],["P3","GSTR-2B reconciliation"],["P4","GSTR-1 & 3B working"],["P5","Rate-wise ledger map"]]],
  ["Bank entries","B",[["B1","Bank statement"],["B2","Suspense groups"],["B3","Statement checks"],["B4","Bank formats"]]],
  ["Queries","Q",[["Q1","Query register"]]],
- ["Learning rules","L",[["L1","Rules"],["L2","Proposals"],["L3","Rule library"],["L4","Learner health"],["L5","Global rules"]]],
+ ["Learning rules","L",[["L1","Rules"],["L2","Proposals"],["L3","Rule library"],["L4","Learner health"],["L5","Global rules"],["L6","Agent chains"]]],
  ["Settings","S",[["S1","GST portal"],["S2","Tally connection"],["S3","Zoho connection"],["S4","AI corner"],["S5","Sign-off & backups"]]],
  ["Reports","R",[["R1","GSTR-1 working"],["R2","GSTR-3B working"],["R3","2B reconciliation"],["R4","Bank by ledger"],["R5","Query register"],["R6","Import register"],["R7","Posting register"],["R8","Completeness"],["R9","Audit trail"],["R10","Receipts & Payments"],["R11","GSTR-1 tables & JSON"],["R12","3B set-off & tie"],["R13","ITC schedule & letters"],["R14","Bank auditor flags"],["R15","Bank reconciliation"]]],
  ["Help","H",[["H1","How to use VoucherFlow"]]],
@@ -475,7 +477,10 @@ function workLayout(v,ref,title,sub,cmd,tabs){
 function tabsHtml(list,cur){return list.map(([k,l,n,flag])=>`<button role="tab" data-tab="${k}" aria-selected="${k===cur}"${flag?' class="flag"':""}>${esc(l)}<b>${n}</b></button>`).join("");}
 function wireTabs(v,cb){v.querySelector(".strip").addEventListener("click",e=>{const b=e.target.closest("button[data-tab]");if(b)cb(b.dataset.tab);});}
 const TK={posted:["✓","ok","Posted to Tally"],confirmed_posted:["✓","ok","Confirmed in Tally after an unknown result"],exported:["⇢","e","Exported to a file; not confirmed in Tally"],rejected:["✕","x","Tally rejected it"],blocked:["✕","x","Stopped by the checker"],unknown:["?","q","No clear answer from Tally"],confirmed_not_posted:["·","n","Confirmed not in Tally"],imported:["·","n","Not posted yet"]};
-const tkCol={k:"tk",h:"✓",min:28,ideal:28,frz:"L",cls:"tk",tdc:r=>(TK[r.status]||TK.imported)[1],title:r=>(TK[r.status]||TK.imported)[2],v:r=>(TK[r.status]||TK.imported)[0]};
+/* Status dots: green done, orange pending or in progress, red not done because it failed or cannot go (Suspense). */
+const DOT={posted:"g",confirmed_posted:"g",exported:"o",unknown:"o",imported:"o",rejected:"r",blocked:"r",confirmed_not_posted:"r"};
+function dot(c,t){return `<span class="dot ${c}" title="${esc(t||"")}"></span>`;}
+const tkCol={k:"tk",h:"●",min:28,ideal:28,frz:"L",cls:"tk",title:r=>(TK[r.status]||TK.imported)[2]+(r.ledger==="Suspense"&&!DONE(r.status)?" · ledger is Suspense":""),v:r=>dot(r.ledger==="Suspense"&&!DONE(r.status)?"r":DOT[r.status]||"o",(TK[r.status]||TK.imported)[2])};
 const DONE=s=>["posted","exported","confirmed_posted"].includes(s);
 
 /* ---------- posting (shared by P1, P2, B1) ---------- */
@@ -519,14 +524,32 @@ SCREENS.C1=async v=>{
    <div class="form"><div class="f"><label>Client name</label><input id="nName" placeholder="Legal name"></div><div class="f"><label>GSTIN</label><input id="nG" placeholder="15 characters" maxlength="15" style="text-transform:uppercase"></div>
    <div class="f"><label>Financial year</label><select id="nFy"><option>2026-27</option><option>2025-26</option><option>2027-28</option></select></div><div class="f" style="align-self:end"><button class="btn pri" id="nGo">Create workspace</button></div></div></section>
   <section class="sec"><div><h2>Workspace from another PC</h2><div class="lead">Each PC keeps its own workspace key. Type the recovery key of the PC that made the file (S5 on that PC). VoucherFlow encrypts the copy with this PC's key.</div></div><div class="form"><div class="f full"><label>Recovery key</label><input id="bKey" autocomplete="off" placeholder="XXXXXXXX-XXXXXXXX-… (64 characters)"></div><div class="f"><input type="file" id="bFile" accept=".vfw" hidden><button class="btn" id="bGo">Choose the .vfw file…</button></div></div></section>
+  <section class="sec"><div><h2>Erase a client</h2><div class="lead">DPDP Act erasure: removes the client's workspace, folders, backups on this PC and its patterns in the firm store. It cannot be undone. Books may have to be kept for a period set by law; check that first.</div></div><div class="form"><div class="f"><label>Client</label><select id="eF">${(S.clients||[]).map(c=>`<option value="${esc(c.file)}">${esc(c.name||c.file)} · ${esc(c.fy||"")}</option>`).join("")}</select></div><div class="f" style="align-self:end"><button class="btn" id="eGo"${(S.clients||[]).length?"":" disabled"}>Erase…</button></div></div></section>
   <section class="sec"><div><h2>Demo workspace</h2><div class="lead">Fictional textile mill, April 2026: sales and purchase registers, a GSTR-2B JSON and a bank statement, imported through the same path as real files.</div></div><div><button class="btn" id="demo">Load demo workspace</button></div></section>
   </div>`;
   v.querySelectorAll(".card").forEach(c=>{const open=async()=>{if(await run(()=>api("/api/client/open",{file:c.dataset.file}),"Workspace opened")){await refresh();await loadLedgers();go("P1");}};c.onclick=open;c.onkeydown=e=>{if(e.key==="Enter")open();};});
   $("#nGo").onclick=async()=>{if(await run(()=>api("/api/client/create",{name:$("#nName").value,gstin:$("#nG").value,fy:$("#nFy").value}),"Workspace created")){await refresh();go("C2");}};
+  $("#eGo").onclick=()=>eraseClient($("#eF").value);
   $("#demo").onclick=async()=>{if(await run(()=>api("/api/demo",{}),"Demo workspace loaded")){await refresh();await loadLedgers();go("P1");}};
   $("#bGo").onclick=()=>$("#bFile").click();
   $("#bFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=await run(async()=>{const res=await fetch(`/api/workspace/bring?name=${encodeURIComponent(f.name)}&key=${encodeURIComponent($("#bKey").value)}&t=${TOKEN}`,{method:"POST",body:await f.arrayBuffer(),headers:{"X-VF-Token":TOKEN}});const j=await res.json();if(!res.ok||j.error)throw new Error(j.error||res.statusText);return j;},r=>r.file+" is now in the clients list");if(r){await refresh();go("C1");}};
 };
+
+document.addEventListener("change",e=>{if(e.target&&e.target.id==="eRt")e.target.value=e.target.checked?"1":"";});
+async function eraseClient(file){
+  const p=await run(()=>api("/api/client/erase?file="+encodeURIComponent(file)));if(!p)return;
+  const kb=b=>(b/1024).toFixed(0)+" KB";
+  const x=await dlg("Erase "+(p.name||file),`<p>This removes, from this PC:</p><ul>${p.paths.map(q=>`<li class="mono" style="font-size:11px">${esc(q.path)} · ${kb(q.bytes)}</li>`).join("")}<li>${p.firm_patterns} cross-client pattern(s) in the firm store, and the client's name in the firm log</li></ul>
+   ${p.signoffs.length||p.posted_vouchers?`<div class="msg warn">${dot("o")} ${p.signoffs.length} signed-off period(s) and ${p.posted_vouchers} posted voucher(s) in this workspace.</div>`:""}
+   <p class="why">${esc(p.retention_note)}</p>
+   <label style="display:flex;gap:8px;align-items:flex-start;margin:10px 0"><input type="checkbox" id="eRt" data-f="rt" value="" style="width:auto;margin-top:3px"> No retention period under law still applies to these records, or the firm keeps a copy elsewhere as the law asks.</label>
+   <div class="f"><label>Type the client's name to confirm: <b>${esc(p.name||file)}</b></label><input data-f="cf" autocomplete="off"></div>`,[["Cancel",null],["Erase for good","e",1]]);
+  if(!x)return;
+  const r=await run(()=>api("/api/client/erase",{file,confirm:x.form.cf,retention_ok:x.form.rt==="1"}));if(!r)return;
+  const c=r.certificate;
+  await dlg("Erasure done",`<p>${esc(c.statement)}</p><div class="kv"><span>Client tag</span><span class="m">${esc(c.client_tag)}</span><span>Erased at</span><span>${esc(c.erased_at)}</span><span>By</span><span>${esc(c.erased_by)}</span><span>Items</span><span>${c.items} · ${kb(c.bytes)}</span><span>Firm patterns</span><span>${c.firm_patterns}</span></div><p class="why">The firm log keeps this record with no client name. Print or save this page as the erasure record.</p>`);
+  await refresh();go("C1");
+}
 
 SCREENS.C2=async v=>{
   v.className="main page";
@@ -726,6 +749,28 @@ SCREENS.L5=async v=>{
   v.querySelectorAll("[data-gt]").forEach(b=>b.onclick=async()=>again(await run(()=>api("/api/global/rule/toggle",{id:+b.dataset.gt}),r=>`${r.reclassified} row(s) re-classified`)));
 };
 
+SCREENS.L6=async v=>{
+  v.className="main page";const D=await api("/api/chain");
+  const ch=D.chains.map(c=>`<section class="sec"><div><h2>${esc(c.id)} · ${esc(c.title)}</h2><div class="lead">Runs by itself on: ${esc(c.trigger)}. Off for a new client until switched on here. Run now works either way.</div></div><div>
+   <div class="acts"><div class="seg" data-sw="${esc(c.id)}"><button data-v="off" aria-pressed="${!c.on}">Off</button><button data-v="on" aria-pressed="${c.on}">On</button></div><button class="btn pri" data-run="${esc(c.id)}">Run now</button></div>
+   <ol style="font-size:12.5px;line-height:1.7;margin:10px 0 0;padding-left:18px">${c.agents.map(a=>`<li><b>${esc(a.name)}</b>: ${esc(a.job)}</li>`).join("")}</ol></div></section>`).join("");
+  v.innerHTML=head("L6","Agent chains","An orchestrator hands the work to agents, cheapest first. Agents leave their answers in one shared table; the Evaluator weighs them. Every chain stops for a person before anything reaches the books.")+`<div class="pagebody">${ch}
+  <section class="sec"><div><h2>AI budget</h2><div class="lead">The AI agent joins a chain by itself once AI is set up in S4. It sees masked text only, and only rows no cheaper agent could answer. When a cap is reached the chain stops and says so.</div></div>
+   <div class="form"><div class="f"><label>AI calls per run</label><input id="cb" type="number" min="0" value="${D.ai_cap_batch}"></div><div class="f"><label>AI calls per day</label><input id="cd" type="number" min="0" value="${D.ai_cap_day}"></div><div class="f" style="align-self:end"><button class="btn" id="cs">Save</button></div>
+   <div class="full why">${D.ai_ready?dot("g")+" AI is set up for this client.":dot("o")+" AI is not set up (S4): the residue stays in Suspense."} Used today: ${D.ai_used_today}.</div></div></section>
+  <section class="sec"><div><h2>Learning across clients</h2><div class="lead">Decisions people made for other clients of this firm vote on this client's Suspense rows. Only ledgers that are not party names are shared. The patterns stay in the encrypted firm store on this PC and leave with a client when it is erased (C1). Patterns that three or more clients agree on appear in L5 as global rules, switched off.</div></div>
+   <div><div class="seg" id="fl"><button data-v="off" aria-pressed="${!D.firm_learning}">Off</button><button data-v="on" aria-pressed="${D.firm_learning}">On</button></div><p class="why">${D.firm_patterns} pattern(s) from ${D.firm_clients} client(s) in the firm store.</p></div></section>
+  <section class="sec"><div><h2>Agent trust</h2><div class="lead">Learned from what people did with each agent's answers: kept, or changed. A new agent starts at 80%. The Evaluator weighs each vote by this trust.</div></div>
+   <table class="plain"><thead><tr><th>Agent</th><th class="num">Trust</th><th class="num">Kept</th><th class="num">Decisions</th></tr></thead><tbody>${D.agents.map(a=>`<tr><td>${esc(a.agent)}</td><td class="num">${a.trust}%</td><td class="num">${a.kept}</td><td class="num">${a.decisions}</td></tr>`).join("")}</tbody></table></section>
+  <section class="sec" style="grid-template-columns:1fr;max-width:none"><div><h2>Last runs</h2><div class="lead">Each run is also one entry in the audit trail (R9).</div></div>
+   ${D.runs.length?`<table class="plain"><thead><tr><th></th><th>Run</th><th>Chain</th><th>Trigger</th><th>Started</th><th>By</th><th>Outcome</th><th>Summary</th><th class="num">AI calls</th><th class="num">ms</th></tr></thead><tbody>${D.runs.map(r=>`<tr data-rid="${r.id}" style="cursor:pointer"><td>${dot(/^failed/.test(r.outcome)?"r":/^stopped|running/.test(r.outcome)?"o":"g",r.outcome)}</td><td>${r.id}</td><td>${esc(r.chain)}</td><td>${esc(r.trigger)}</td><td>${esc(r.started)}</td><td>${esc(r.actor)}</td><td>${esc(r.outcome)}</td><td>${esc(r.summary||"")}</td><td class="num">${r.ai_calls}</td><td class="num">${r.ms??""}</td></tr>`).join("")}</tbody></table>`:'<div class="empty">No runs yet. Click Run now.</div>'}</section></div>`;
+  v.querySelectorAll("[data-sw]").forEach(s=>s.onclick=async e=>{const b=e.target.closest("button");if(b&&await run(()=>api("/api/chain/settings",{["chain_"+s.dataset.sw.toLowerCase()]:b.dataset.v}),`${s.dataset.sw} ${b.dataset.v}`))go("L6");});
+  v.querySelectorAll("[data-run]").forEach(b=>b.onclick=async()=>{const r=await run(()=>api("/api/chain/run",{chain:b.dataset.run}));if(r){await chainDlg(r);await refresh();go("L6");}});
+  $("#cs").onclick=async()=>{if(await run(()=>api("/api/chain/settings",{ai_cap_batch:$("#cb").value,ai_cap_day:$("#cd").value}),"Budget saved"))go("L6");};
+  $("#fl").onclick=async e=>{const b=e.target.closest("button");if(b&&await run(()=>api("/api/chain/settings",{firm_learning:b.dataset.v}),"Learning across clients "+b.dataset.v))go("L6");};
+  v.querySelectorAll("[data-rid]").forEach(tr=>tr.onclick=async()=>{const r=await api("/api/chain/run?id="+tr.dataset.rid);r.steps=r.steps||[];r.summary=r.summary||"";await chainDlg(r);});
+};
+
 function bankCols(g){return [
   {k:"src_row",h:"",min:40,ideal:40,frz:"L",cls:"rn"},tkCol,
   {k:"txn_date",h:"Date",min:86,ideal:86,frz:"L",cls:"mono",v:r=>dmy(r.txn_date)},
@@ -755,7 +800,7 @@ SCREENS.B1=async v=>{
   const k={all:R.length,susp:R.filter(r=>r.ledger==="Suspense"&&!DONE(r.status)).length,flag:R.filter(r=>r.flag).length,open:R.filter(r=>!DONE(r.status)).length,done:R.filter(r=>DONE(r.status)).length};
   const filt=t=>R.filter(r=>t==="all"||(t==="susp"&&r.ledger==="Suspense"&&!DONE(r.status))||(t==="flag"&&r.flag)||(t==="open"&&!DONE(r.status))||(t==="done"&&DONE(r.status)));
   const acc=d.accounts.length>1?`<select id="acc" class="btn">${d.accounts.map(a=>`<option${a.account===d.account?" selected":""}>${esc(a.account)}</option>`).join("")}</select><span class="vsep"></span>`:"";
-  const cmd=`${acc}<button class="btn pri" id="pT">Post to Tally</button><button class="btn" id="pX">Export Tally XML</button><button class="btn" id="pZ">Export for Zoho</button><span id="selwhy">${why("Suspense rows cannot be posted")}</span><span class="vsep"></span><button class="btn" id="setL">Set ledger…</button><button class="btn" id="rff">Rule from filter…</button><button class="btn" id="spl">Split…</button><button class="btn" id="rc">Re-apply rules</button><button class="btn" id="sim">Suggest from similar rows</button>${S.meta.ai_mode!=="off"?'<button class="btn" id="aiS">Ask AI (masked)</button>':""}<button class="btn" id="cfm">Confirm suggestions</button><button class="ghost" id="drw">Hide evidence ⟩</button>`;
+  const cmd=`${acc}<button class="btn pri" id="pT">Post to Tally</button><button class="btn" id="pX">Export Tally XML</button><button class="btn" id="pZ">Export for Zoho</button><span id="selwhy">${why("Suspense rows cannot be posted")}</span><span class="vsep"></span><button class="btn" id="setL">Set ledger…</button><button class="btn" id="rff">Rule from filter…</button><button class="btn" id="spl">Split…</button><button class="btn" id="rc">Re-apply rules</button><button class="btn" id="chn" title="Agents in order, cheapest first; stops for you before posting">Run chain</button><button class="btn" id="sim">Suggest from similar rows</button>${S.meta.ai_mode!=="off"?'<button class="btn" id="aiS">Ask AI (masked)</button>':""}<button class="btn" id="cfm">Confirm suggestions</button><button class="ghost" id="drw">Hide evidence ⟩</button>`;
   workLayout(v,"B1","Bank statement",R.length?`${esc(d.account)} · ${dmy(R[0].txn_date)} to ${dmy(R[R.length-1].txn_date)} · ${R.length} rows · order: override → rule → memory → library → Suspense`:"Import a bank statement in C2",cmd,
     tabsHtml([["all","All",k.all],["susp","Suspense",k.susp,k.susp>0],["flag","Flags",k.flag,k.flag>0],["open","To post",k.open],["done","Posted or exported",k.done]],tab));
   if(!R.length){$("#work").outerHTML=`<div class="empty"><h3>No bank statement yet</h3>Import one in C2. Give the bank ledger's name as it appears in Tally.</div>`;return;}
@@ -782,9 +827,10 @@ sha256 ${esc(r.sha256.slice(0,4))}…${esc(r.sha256.slice(-4))} · imported ${es
   wireTabs(v,t=>{tab=t;CTX.tabB1=t;v.querySelectorAll(".strip button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));g.set(filt(t));});
   const reload=async()=>{await refresh();go("B1");};
   $("#spl").onclick=()=>{const ids=[...g.checked];const r=R.find(x=>x.id===(ids.length===1?ids[0]:CTX.selB1));if(!r||ids.length>1)return toast("Select one row to split",1);if(DONE(r.status))return toast("This row is posted or exported",1);splitDlg(r,async()=>{CTX.selB1=r.id;await refresh();go("B1");});};
+  $("#chn").onclick=async()=>{const r=await run(()=>api("/api/chain/run",{chain:"C1"}));if(r){await chainDlg(r);reload();}};
   $("#sim").onclick=async()=>{if(await run(()=>api("/api/bank/similar",{}),r=>`${r.suggested} Suspense row(s) given a suggestion. Confirm each one before you post.`))reload();};
   if($("#aiS"))$("#aiS").onclick=async()=>{const r=await run(()=>api("/api/ai/suggest",{ids:[...g.checked]}));if(r){await dlg("AI suggestions",`<p>Masked text only was sent. Each suggestion waits for you to confirm it.</p><table class="plain"><tbody>${r.results.map(x=>`<tr><td>#${x.id}</td><td>${esc(x.outcome)}</td></tr>`).join("")||"<tr><td>No Suspense rows to send.</td></tr>"}</tbody></table>`);reload();}};
-  $("#cfm").onclick=async()=>{const sug=R.filter(r=>/^(AI|Similar)/.test(r.basis||""));const pick=g.checked.size?sug.filter(r=>g.checked.has(r.id)):sug;if(!pick.length)return toast("No suggestions to confirm",1);
+  $("#cfm").onclick=async()=>{const sug=R.filter(r=>/^(AI|Similar|Firm)/.test(r.basis||"")&&!DONE(r.status));const pick=g.checked.size?sug.filter(r=>g.checked.has(r.id)):sug;if(!pick.length)return toast("No suggestions to confirm",1);
     const ok=await dlg("Confirm suggestions",`<p>${pick.length} row(s). Each row keeps the suggested ledger and counts as your decision for the learner.</p>`,[["Cancel",null],["Confirm","y",1]]);if(ok&&await run(()=>api("/api/bank/confirm",{ids:pick.map(r=>r.id)}),r=>`${r.confirmed} confirmed`))reload();};
   $("#pT").onclick=()=>postFlow("bank",[...g.checked],"tally",R,reload);$("#pX").onclick=()=>postFlow("bank",[...g.checked],"xml",R,reload);$("#pZ").onclick=()=>postFlow("bank",[...g.checked],"zoho",R,reload);
   $("#rff").onclick=()=>ruleFromFilter(g);
@@ -1089,6 +1135,17 @@ const HELP=[
  {id:"R15",t:"Bank reconciliation statement",refs:["R15"],mock:{ref:"R15",cmd:["Pull bank book from Tally"],hl:"Pull bank book from Tally",cols:["Particulars","Amount"],data:[["Balance as per bank statement","11,42,882.40"],["Less: cheques issued, not yet presented","-25,000.00"],["Balance as per books (derived)","11,17,882.40"]],rows:3},body:`
   <ol><li>Post the bank vouchers to Tally.</li><li>Select the bank ledger. Click <b>Pull bank book from Tally</b>.</li><li>VoucherFlow matches each statement row to an entry in Tally by amount and date.</li><li>Look at the items not matched. Find the cause of each one.</li></ol>
   <p>A cheque in the books that the bank has not paid is a cheque not presented. A credit by the bank that is not in the books needs an entry.</p>`},
+ {id:"scope",t:"What VoucherFlow does, and does not do",refs:[],body:`
+  <p>VoucherFlow is an accounting middleware for auditors: it sits between GST and bank data and the books (TallyPrime or Zoho Books). It prepares, checks and posts entries. A person decides before anything reaches the books.</p>
+  <h3>What stands out</h3><ul><li>GSTR-2B reconciliation, GSTR-1 and 3B working papers, auditor flags under the Income-tax Act, 2025, and a Receipts and Payments statement that ties to the bank.</li><li>Agent chains (<span class="ref">L6</span>): rules, memory, similar rows, other clients' decisions and the chart library answer first; AI answers only the residue, masked and within a budget.</li><li>Ledgers already in the books are never created twice: the Audit agent matches other spellings and GSTINs.</li><li>Data stays on this PC, encrypted. A client can be erased under the DPDP Act (<span class="ref">C1</span>).</li><li>One Windows program, no subscription, no open ports.</li></ul>
+  <h3>What it does not do at present</h3><ul><li>It does not post by itself. Every chain stops for a person.</li><li>Bill-wise settlement against open invoices (Agst Ref) is not done. Bank lines go on account (New Ref). Bank statements seldom name the invoices.</li><li>Reverse-charge vouchers are not posted.</li><li>No live Day Book view: use R10 Receipts and Payments and R15 to check what reached the books.</li><li>No voice control and no chat bot.</li><li>It does not file returns or upload anything to the GST portal.</li></ul>`},
+ {id:"chains",t:"Agent chains",refs:["L6","B1"],body:`
+  <p>An orchestrator runs agents in a fixed order, cheapest first. It is plain code, not an AI model, so the same data gives the same result and every step is recorded.</p>
+  <ol><li><b>Memory</b>: client rules, memory, global rules, library.</li><li><b>Audit</b>: matches names to ledgers already in the books, names GSTINs, counts repeats.</li><li><b>Similarity</b>, <b>Firm</b>, <b>Library</b>: each leaves a vote for Suspense rows.</li><li><b>Evaluator</b>: agreeing votes raise confidence; disagreements go to a person (Flags tab in B1).</li><li><b>AI</b>: only rows with no vote, masked, within the budget.</li><li><b>Learner</b>: proposals for L2; shares decisions with the firm store.</li><li><b>Gate</b>: stops. Confirm rows in B1 before posting.</li></ul>
+  <p>Each agent's trust is learned from what you keep or change. Switch a chain on in <span class="ref">L6</span> to run it on every bank import, or click <b>Run chain</b> in <span class="ref">B1</span>.</p>`},
+ {id:"gstin",t:"GSTIN names",refs:["S1"],body:`
+  <p>GSTR-1 JSON gives the buyer's GSTIN but not the name. VoucherFlow looks in the firm's name table and the client's records first. The rest are listed in <span class="ref">S1</span>.</p>
+  <ul><li><b>Public search</b> (no login): turn it on in S1. Click Search for a GSTIN, read the captcha image, type it. One captcha per search.</li><li><b>Automated portal session</b>: tick "Also search the names". After sign-in there is no captcha. Click "Read names from the session" when it ends.</li><li>A GSTIN that is cancelled or suspended shows a red dot: input tax credit on it is at risk.</li><li>Each GSTIN is searched once; every client of the firm reuses the name.</li></ul>`}
 ];
 function helpFor(ref){const h=HELP.find(x=>x.refs.includes(ref));return h?h.id:"flow";}
 SCREENS.H1=async v=>{
@@ -1176,7 +1233,10 @@ SCREENS.S1=async v=>{
    ${R.refusal?`<div class="gate" style="margin-top:10px">${esc(R.refusal)}</div>`:""}
    <div id="rbody" style="margin-top:12px"></div>`:""}</div></section>
   <section class="sec"><div><h2>Source of imported files</h2><div class="lead">Each import batch keeps its source. R6 shows it per file.</div></div><div class="box">${(R.sources||[]).length?(R.sources).map(x=>`${esc({manual:"Manual",gsp_api:"GSP API",portal_auto:"Automated session"}[x.via]||x.via)} · ${esc(x.kind)}: ${x.n}`).join("<br>"):"No files imported yet."}</div></section>
-  <section class="sec"><div><h2>GSTIN checks</h2></div><div class="box">VoucherFlow tests the GSTIN check digit offline on import and before posting. It does not look up GSTINs on the portal.</div></section></div>`;
+  <section class="sec"><div><h2>Public GSTIN search</h2><div class="lead">Office setting for this PC. Off by default. It uses the portal's public Search Taxpayer page with no login. You type every captcha; VoucherFlow never reads or solves it. No written-permission reference is needed because there is no login.</div></div><div>
+   <div class="gate" style="border-left-color:${o.public_search?"var(--ok)":"var(--diff)"}"><b>Public GSTIN search: ${o.public_search?"ON":"OFF"}</b>${o.public_at?` · last changed by ${esc(o.public_by)} on ${esc(o.public_at)}`:""}</div>
+   <div class="acts"><button class="btn" id="pss">${o.public_search?"Turn off":"Turn on"}</button></div></div></section>
+  ${open?`<section class="sec" style="grid-template-columns:1fr;max-width:none"><div><h2>GSTIN names</h2><div class="lead">GSTR-1 JSON has the buyer's GSTIN but no name. The Lookup agent tries, cheapest first: the offline check, the firm's name table (each GSTIN is searched once for all clients), this client's own records, then the portal. With the automated portal session, names are searched after sign-in with no captcha.</div></div><div id="gnb">…</div></section>`:""}</div>`;
   $("#ofs").onclick=async()=>{
     if(o.enabled){if(await run(()=>api("/api/route/office",{on:false}),"Office switch turned off"))go("S1");return;}
     for(;;){const p=dlg("Turn on the automated portal session",`<p>${esc(R.notice)}</p><p><a href="${esc(R.terms_url)}" target="_blank" rel="noopener">${esc(R.terms_url)}</a></p>
@@ -1186,7 +1246,9 @@ SCREENS.S1=async v=>{
       if(!x)return;
       try{await api("/api/route/office",{on:true,ack:x.form.ack==="1",reference:x.form.ref});toast("Office switch turned on");go("S1");return;}catch(e){toast(e.message,1);}}
   };
+  $("#pss").onclick=async()=>{if(await run(()=>api("/api/route/public_search",{on:!o.public_search}),"Public GSTIN search "+(o.public_search?"off":"on")))go("S1");};
   if(!open)return;
+  gstinNames(o,rt);
   v.querySelectorAll("#rseg button").forEach(b=>b.onclick=async()=>{const r=b.dataset.r;if(r===rt)return;
     if(r==="api"){const x=await dlg("GSP API route",`<p>Record the date up to which the client allows API access on the portal (from today, at most ${R.max_api_days} days).</p><div class="f"><label>API access allowed up to</label><input type="date" data-f="d" value="${esc(R.api_until||"")}"></div>`,[["Cancel",null],["Save","ok",1]]);
       if(!x)return;if(await run(()=>api("/api/route/client",{route:"api",api_until:x.form.d}),"Route: GSP API"))go("S1");return;}
@@ -1201,13 +1263,41 @@ SCREENS.S1=async v=>{
       <div class="f"><label>Password</label><input id="pp" type="password" autocomplete="off" placeholder="used for this session only, not stored"></div>
       <div class="f full"><label>Returns</label><div><label style="margin-right:16px"><input type="checkbox" id="r2b" checked style="width:auto"> GSTR-2B</label><label><input type="checkbox" id="r1" style="width:auto"> GSTR-1</label></div></div>
       <div class="f full"><label>Months (FY ${esc((S.meta&&S.meta.fy)||"")})</label><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${M.map(m=>`<label style="white-space:nowrap"><input type="checkbox" class="pm" value="${m}" style="width:auto"> ${mName(m)}</label>`).join("")}</div></div>
+      <div class="f full"><label><input type="checkbox" id="pgn" style="width:auto" checked> Also search the names of GSTINs that have none (signed-in search, no captcha)</label></div>
       <div class="f full row"><button class="btn pri" id="pgo">Start portal session</button><button class="btn" id="pchk">Check portal access</button>${(R.waiting||[]).length?`<button class="btn" id="pcol">Import downloaded files (${R.waiting.length})</button>`:""}</div></div>
       <p style="font-size:12px;color:var(--ink2);margin-top:8px">A Chrome or Edge window opens with a fresh profile and closes at the end. You type the captcha (and an OTP if the portal asks) in VoucherFlow. VoucherFlow does not read or solve captchas. Downloaded files wait in the portal inbox until you import them.</p>`;
-    $("#pgo").onclick=()=>portalRun({user:$("#pu").value,password:$("#pp").value,returns:[...($("#r2b").checked?["GSTR2B"]:[]),...($("#r1").checked?["GSTR1"]:[])],months:[...v.querySelectorAll(".pm:checked")].map(x=>x.value)});
+    $("#pgo").onclick=async()=>{const q=$("#pgn")&&$("#pgn").checked?((await api("/api/gstin/fill",{}).catch(()=>({queue:[]}))).queue||[]).map(x=>x.gstin):[];portalRun({gstins:q,user:$("#pu").value,password:$("#pp").value,returns:[...($("#r2b").checked?["GSTR2B"]:[]),...($("#r1").checked?["GSTR1"]:[])],months:[...v.querySelectorAll(".pm:checked")].map(x=>x.value)});};
     $("#pchk").onclick=()=>portalRun({mode:"check"});
     if($("#pcol"))$("#pcol").onclick=portalCollect;
   }
 };
+async function gstinNames(o,rt){
+  const box=$("#gnb");if(!box)return;const f=await api("/api/gstin/fill",{}).catch(e=>({queue:[],bad:[],inactive:[],filled:0}));const T=await api("/api/gstin");
+  const Q=f.queue||[];
+  box.innerHTML=`<div class="acts"><span>Name used in the books:</span><div class="seg" id="guse"><button data-u="legal" aria-pressed="${T.use!=="trade"}">Legal name</button><button data-u="trade" aria-pressed="${T.use==="trade"}">Trade name</button></div><span class="vsep"></span><button class="btn" id="gcol">Read names from the session</button></div>
+   ${f.filled?`<div class="msg">${f.filled} document(s) named from the firm table or this client's records.</div>`:""}
+   ${(f.inactive||[]).length?`<div class="msg warn">${dot("r")} ${f.inactive.length} GSTIN(s) not active: ${f.inactive.map(x=>`${esc(x.gstin)} ${esc(x.name)} (${esc(x.status)}${x.cancel_date?" "+esc(x.cancel_date):""})`).join("; ")}. Input tax credit on these is at risk.</div>`:""}
+   ${(f.bad||[]).length?`<div class="msg err">${f.bad.map(x=>esc(x.why)).join("<br>")}</div>`:""}
+   <h3 style="margin:12px 0 6px">${Q.length?`${Q.length} GSTIN(s) still without a name`:"Every GSTIN has a name"}</h3>
+   ${Q.length?`<table class="plain"><thead><tr><th></th><th>GSTIN</th><th>State</th><th class="num">Documents</th><th class="num">Value</th><th></th></tr></thead><tbody>${Q.map(x=>`<tr><td>${dot("o","no name yet")}</td><td class="mono">${esc(x.gstin)}</td><td>${esc(x.state)}</td><td class="num">${x.docs}</td><td class="num">${inr(x.value||0)}</td><td>${o.public_search?`<button class="btn" data-gs="${esc(x.gstin)}">Search…</button>`:""}</td></tr>`).join("")}</tbody></table>
+   ${o.public_search?"":`<p class="why">${rt==="browser"?"Start the portal session above with 'Also search the names' ticked, or turn on public GSTIN search.":"Turn on public GSTIN search above to search these one by one."}</p>`}`:""}
+   <h3 style="margin:14px 0 6px">Names for this client</h3><div style="max-height:260px;overflow:auto"><table class="plain"><thead><tr><th></th><th>GSTIN</th><th>Name in records</th><th>Legal name</th><th>Trade name</th><th>Status</th><th>Source</th><th class="num">Documents</th></tr></thead><tbody>${T.rows.map(r=>`<tr><td>${dot(r.status?(/^active$/i.test(r.status)?"g":"r"):r.party?"g":"o",r.status||"")}</td><td class="mono">${esc(r.gstin)}</td><td>${esc(r.party||"")}</td><td>${esc(r.legal||"")}</td><td>${esc(r.trade||"")}</td><td>${esc(r.status||"")}</td><td>${esc(r.source||"")}</td><td class="num">${r.docs}</td></tr>`).join("")}</tbody></table></div>`;
+  box.querySelectorAll("#guse button").forEach(b=>b.onclick=async()=>{if(await run(()=>api("/api/settings",{gstin_name_use:b.dataset.u}),"Saved. New names use the "+b.dataset.u+" name."))go("S1");});
+  $("#gcol").onclick=async()=>{const r=await run(()=>api("/api/gstin/collect",{}),r=>`${r.saved} name(s) read; ${r.named} document(s) named`);if(r)go("S1");};
+  box.querySelectorAll("[data-gs]").forEach(b=>b.onclick=()=>gstinSearch(b.dataset.gs));
+}
+async function gstinSearch(g){
+  for(;;){const c=await run(()=>api("/api/gstin/captcha",{gstin:g}));if(!c)return;
+    const x=await dlg("Search taxpayer "+g,`<p>${esc(c.info.holder)} · state ${esc(c.info.state)} · PAN ${esc(c.info.pan)}</p><p><img src="${c.image}" alt="Captcha from the GST portal" style="border:1px solid var(--line);max-width:100%"></p><div class="f"><label>Type the characters in the image</label><input data-f="cap" autocomplete="off" autofocus></div><p class="why">VoucherFlow sends what you type to the portal once. It does not read the image.</p>`,[["Cancel",null],["New captcha","n"],["Search","s",1]]);
+    if(!x)return;if(x.v==="n")continue;
+    const r=await run(()=>api("/api/gstin/answer",{gstin:g,captcha:x.form.cap}),r=>`${r.record.legal}: ${r.named} document(s) named`);
+    if(r){go("S1");return;}}
+}
+async function chainDlg(r){
+  const st=r.steps.map(x=>`<tr><td>${dot(x.error?"r":x.skipped?"o":"g")}</td><td><b>${esc(x.agent)}</b><br><span class="why">${esc(x.job)}</span></td><td>${x.error?`<span style="color:var(--open)">${esc(x.error)}</span>`:x.skipped?esc(x.skipped):esc(chainOut(x.out))}</td><td class="num">${x.ms} ms</td></tr>`).join("");
+  await dlg("Chain "+r.chain+" · run "+r.id,`<p><b>${esc(r.outcome)}</b> · ${esc(r.summary)}</p><table class="plain"><tbody>${st}</tbody></table>`);
+}
+function chainOut(o){if(!o)return"";if(o.message)return o.message;if(o.note)return o.note;return Object.entries(o).filter(([k,v])=>typeof v!=="object").map(([k,v])=>`${k.replace(/_/g," ")} ${v}`).join(" · ")+(o.bands?` · high ${o.bands.high}, medium ${o.bands.medium}, low ${o.bands.low}`:"");}
 async function portalCollect(){const r=await run(()=>api("/api/portal/collect",{}));if(!r)return;
   const L=r.imported.map(x=>`<li>${esc(x.file)}: ${x.error?esc(x.error):x.result.duplicate?"already imported earlier":`batch #${x.result.batch} · ${esc(x.result.kind)} · ${x.result.rows} rows`}</li>`).join("");
   await dlg("Downloaded files imported",L?`<ul>${L}</ul><p>Each batch is marked 'Automated session' in R6.</p>`:"<p>No files were waiting.</p>");await refresh();go("S1");}

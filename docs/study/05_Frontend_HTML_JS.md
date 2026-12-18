@@ -397,7 +397,7 @@ TOKEN: key in URL? ──yes──► save in sessionStorage, strip it from the 
 api(path, body):  no body? GET : POST + JSON ──► fetch ──► read JSON ──► ok? return it : throw Error(message)
 ```
 
-**Code (verbatim, lines 330–336 of ui/index.html):**
+**Code (verbatim, lines 332–338 of ui/index.html):**
 ```javascript
 const TOKEN=(()=>{const m=location.hash.match(/t=([0-9a-f]+)/);if(m){sessionStorage.vf=m[1];history.replaceState(null,"",location.pathname);}return sessionStorage.vf||"";})();
 async function api(path,body,raw){
@@ -435,7 +435,7 @@ inr(1234567) ──► "12,345.67"           (paise in, rupees with lakh commas 
 dmy("2026-04-15") ──► "15-04-2026"
 ```
 
-**Code (verbatim, lines 337–343 of ui/index.html):**
+**Code (verbatim, lines 339–345 of ui/index.html):**
 ```javascript
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function inr(p){if(p===null||p===undefined||p==="")return "";p=Number(p);const neg=p<0;p=Math.abs(p);let s=String(Math.floor(p/100));const ps=String(p%100).padStart(2,"0");
@@ -472,7 +472,7 @@ dlg(title, html, buttons) ──► build overlay ──► user clicks a button
         ──► collect every [data-f] value ──► remove overlay ──► Promise resolves {v, form} (or null)
 ```
 
-**Code (verbatim, lines 363–367 of ui/index.html):**
+**Code (verbatim, lines 365–369 of ui/index.html):**
 ```javascript
 function dlg(title,html,buttons){return new Promise(res=>{const w=document.createElement("div");w.className="scrim";
   w.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3><div class="in">${html}</div><div class="ft"></div></div>`;
@@ -516,7 +516,7 @@ splitDlg(row) ──► GET existing split lines ──► build table of ledger
    └─ Save ──► POST split ──► ok? done() : toast error ───────────┘ (loop again, keep the user's input)
 ```
 
-**Code (verbatim, lines 344–362 of ui/index.html):**
+**Code (verbatim, lines 346–364 of ui/index.html):**
 ```javascript
 async function splitDlg(r,done){
   const cur=await api("/api/bank/split?id="+r.id);const tot=(r.debit||r.credit);
@@ -570,20 +570,22 @@ MENU = [ [group title, letter, [ [code, name], … ]], … ]
    └──► NAME = { "P3": "GSTR-2B reconciliation", … }  used by head() and go()
 ```
 
-**Code (verbatim, lines 370–380 of ui/index.html):**
+**Code (verbatim, lines 372–382 of ui/index.html):**
 ```javascript
 const MENU=[
  ["Client data","C",[["C1","Clients"],["C2","Import inbox"],["C3","Ledger map"]]],
  ["Posting","P",[["P1","Sales"],["P2","Purchases"],["P3","GSTR-2B reconciliation"],["P4","GSTR-1 & 3B working"],["P5","Rate-wise ledger map"]]],
  ["Bank entries","B",[["B1","Bank statement"],["B2","Suspense groups"],["B3","Statement checks"],["B4","Bank formats"]]],
  ["Queries","Q",[["Q1","Query register"]]],
- ["Learning rules","L",[["L1","Rules"],["L2","Proposals"],["L3","Rule library"],["L4","Learner health"],["L5","Global rules"]]],
+ ["Learning rules","L",[["L1","Rules"],["L2","Proposals"],["L3","Rule library"],["L4","Learner health"],["L5","Global rules"],["L6","Agent chains"]]],
  ["Settings","S",[["S1","GST portal"],["S2","Tally connection"],["S3","Zoho connection"],["S4","AI corner"],["S5","Sign-off & backups"]]],
  ["Reports","R",[["R1","GSTR-1 working"],["R2","GSTR-3B working"],["R3","2B reconciliation"],["R4","Bank by ledger"],["R5","Query register"],["R6","Import register"],["R7","Posting register"],["R8","Completeness"],["R9","Audit trail"],["R10","Receipts & Payments"],["R11","GSTR-1 tables & JSON"],["R12","3B set-off & tie"],["R13","ITC schedule & letters"],["R14","Bank auditor flags"],["R15","Bank reconciliation"]]],
  ["Help","H",[["H1","How to use VoucherFlow"]]],
 ];
 const NAME={};MENU.forEach(m=>m[2].forEach(([r,n])=>NAME[r]=n));
 ```
+
+> Beta 1.5: a new menu item, L6 Agent chains.
 
 **How it works, part by part:**
 1. `const MENU=[ … ];` — an array of arrays. Each group is `["Client data","C",[["C1","Clients"],…]]`: a title, a one-letter tag, and a list of `[code, name]` pairs. It is data, not code, so adding a menu item is one more pair.
@@ -604,7 +606,7 @@ S.counts ──► for each MENU group: heading ──► for each item: badge? 
 click / Enter on a row ──► closest(".ri") ──► go(row.dataset.go)
 ```
 
-**Code (verbatim, lines 381–390 of ui/index.html):**
+**Code (verbatim, lines 383–392 of ui/index.html):**
 ```javascript
 function rail(){
   const c=S.counts||{};const hot={P3:1,B2:1,Q1:1,L2:1,R8:1,R13:1,R14:1};
@@ -642,7 +644,7 @@ chrome():  client name ──► #wsBtn   AI mode ──► #pAI   audit chain �
            Tally status (CTX.tally) ──► #pTally   user / file / data folder / version ──► #status
 ```
 
-**Code (verbatim, lines 391–398 of ui/index.html):**
+**Code (verbatim, lines 393–400 of ui/index.html):**
 ```javascript
 async function refresh(){S=await api("/api/state");rail();chrome();}
 function chrome(){
@@ -685,7 +687,7 @@ go("B1") ──► known screen? ──no──► stop
                                              error box with the message
 ```
 
-**Code (verbatim, lines 399–404 of ui/index.html):**
+**Code (verbatim, lines 401–406 of ui/index.html):**
 ```javascript
 async function go(ref){
   if(!SCREENS[ref])return;
@@ -717,7 +719,7 @@ head(ref,title,sub,extra) ──► [stamp ref] [title + sub] [Prepared by user 
 why(text) ──► <span class="why">escaped text</span>
 ```
 
-**Code (verbatim, lines 405–410 of ui/index.html):**
+**Code (verbatim, lines 407–412 of ui/index.html):**
 ```javascript
 function head(ref,title,sub,extra){
   const m=S.meta||{};
@@ -749,7 +751,7 @@ Grid(host, options) ──► new id "g1","g2"… ──► write filter box + e
                     ──► g = { rows, checked, sel, o, shown }   (state kept in one object)
 ```
 
-**Code (verbatim, lines 413–419 of ui/index.html):**
+**Code (verbatim, lines 415–421 of ui/index.html):**
 ```javascript
 let GID=0;
 function Grid(host,o){
@@ -786,7 +788,7 @@ avail = width of grid ──► all columns' min widths too wide?
       ──► g.paint()
 ```
 
-**Code (verbatim, lines 420–438 of ui/index.html):**
+**Code (verbatim, lines 422–440 of ui/index.html):**
 ```javascript
   g.layout=()=>{
     const avail=el.clientWidth;if(!avail)return;
@@ -836,7 +838,7 @@ g.rows ──► for each row: each shown column ──► c.v(row) or esc(row[c
        ──► write <tbody> ──► header tick box state + click ──► edges() shadows
 ```
 
-**Code (verbatim, lines 439–450 of ui/index.html):**
+**Code (verbatim, lines 441–452 of ui/index.html):**
 ```javascript
   g.paint=()=>{
     const use=g.shown;const sums={};
@@ -879,7 +881,7 @@ click on row ──► tick box? ──yes──► add/remove key in g.checked 
 ↓ / ↑ ──► move selection, scroll it into view      Space ──► tick or untick the selected row
 ```
 
-**Code (verbatim, lines 451–458 of ui/index.html):**
+**Code (verbatim, lines 453–460 of ui/index.html):**
 ```javascript
   g.select=(key)=>{g.sel=key;el.querySelectorAll("tbody tr").forEach(t=>t.classList.toggle("sel",!!(g.rows[+t.dataset.i]&&g.rows[+t.dataset.i][o.key]===key)));const r=g.rows.find(x=>x[o.key]===key);if(r&&o.onSelect)o.onSelect(r);};
   el.addEventListener("click",e=>{const tr=e.target.closest("tr[data-i]");if(!tr)return;const r=g.rows[+tr.dataset.i];
@@ -916,7 +918,7 @@ type in the filter box ──► wait 180 ms of silence ──► g.q = text, re
               ──► "N of M rows match" ──► re-fit ──► keep or move the selection
 ```
 
-**Code (verbatim, lines 459–468 of ui/index.html):**
+**Code (verbatim, lines 461–470 of ui/index.html):**
 ```javascript
   const fin=host.querySelector(".gfilt input"),fnote=host.querySelector(".gfilt span");g.all=[];g.q=CTX["q_"+(o.fkey||CUR)]||"";fin.value=g.q;
   const amt=r=>Number(o.amount?o.amount(r):(Number(r.debit||0)+Number(r.credit||0))||r.total||r.amount||0);
@@ -957,7 +959,7 @@ window narrow (<1100px) and user has not chosen ──► hide drawer, button sa
 tabsHtml(list,cur) ──► buttons with counts       wireTabs(v,cb) ──► one click listener ──► cb(tab key)
 ```
 
-**Code (verbatim, lines 469–476 of ui/index.html):**
+**Code (verbatim, lines 471–478 of ui/index.html):**
 ```javascript
 function workLayout(v,ref,title,sub,cmd,tabs){
   v.innerHTML=head(ref,title,sub)+`<div class="cmd">${cmd}</div><div class="strip" role="tablist">${tabs||""}</div><div class="work" id="work"><div class="gridwrap" id="gh"></div><aside class="drawer" id="drawer" aria-label="Evidence"></aside></div>`;
@@ -990,12 +992,17 @@ tkCol: shows symbol in the tick column, class on the cell, tooltip on hover
 DONE(status) ──► true for posted / exported / confirmed_posted
 ```
 
-**Code (verbatim, lines 477–479 of ui/index.html):**
+**Code (verbatim, lines 479–484 of ui/index.html):**
 ```javascript
 const TK={posted:["✓","ok","Posted to Tally"],confirmed_posted:["✓","ok","Confirmed in Tally after an unknown result"],exported:["⇢","e","Exported to a file; not confirmed in Tally"],rejected:["✕","x","Tally rejected it"],blocked:["✕","x","Stopped by the checker"],unknown:["?","q","No clear answer from Tally"],confirmed_not_posted:["·","n","Confirmed not in Tally"],imported:["·","n","Not posted yet"]};
-const tkCol={k:"tk",h:"✓",min:28,ideal:28,frz:"L",cls:"tk",tdc:r=>(TK[r.status]||TK.imported)[1],title:r=>(TK[r.status]||TK.imported)[2],v:r=>(TK[r.status]||TK.imported)[0]};
+/* Status dots: green done, orange pending or in progress, red not done because it failed or cannot go (Suspense). */
+const DOT={posted:"g",confirmed_posted:"g",exported:"o",unknown:"o",imported:"o",rejected:"r",blocked:"r",confirmed_not_posted:"r"};
+function dot(c,t){return `<span class="dot ${c}" title="${esc(t||"")}"></span>`;}
+const tkCol={k:"tk",h:"●",min:28,ideal:28,frz:"L",cls:"tk",title:r=>(TK[r.status]||TK.imported)[2]+(r.ledger==="Suspense"&&!DONE(r.status)?" · ledger is Suspense":""),v:r=>dot(r.ledger==="Suspense"&&!DONE(r.status)?"r":DOT[r.status]||"o",(TK[r.status]||TK.imported)[2])};
 const DONE=s=>["posted","exported","confirmed_posted"].includes(s);
 ```
+
+> Beta 1.5: the tick column shows a red, orange or green dot (`dot`). Red means failed or still in Suspense. Orange means pending. Green means done.
 
 **How it works, part by part:**
 1. `const TK={posted:["✓","ok","Posted to Tally"],…};` — an object used as a lookup table. Each value is an array of three: symbol, CSS class (`ok`, `x`, `e`, `q`, `n`), and tooltip text.
@@ -1021,7 +1028,7 @@ postFlow(table, ids, target, rows, after)
    ──► refresh() ──► after()  (the screen reloads itself)
 ```
 
-**Code (verbatim, lines 482–496 of ui/index.html):**
+**Code (verbatim, lines 487–501 of ui/index.html):**
 ```javascript
 async function postFlow(table,ids,target,rows,after){
   if(!ids.length){toast("Select rows first",1);return;}
@@ -1069,7 +1076,7 @@ checkPanel(table,id) ──► POST /api/check ──► { legs, errors, warning
    returns an HTML string for the drawer
 ```
 
-**Code (verbatim, lines 497–502 of ui/index.html):**
+**Code (verbatim, lines 502–507 of ui/index.html):**
 ```javascript
 async function checkPanel(table,id){
   const c=await api("/api/check",{table,id}).catch(e=>({errors:[e.message],warnings:[]}));
@@ -1101,7 +1108,7 @@ any input in the page ──► is it <input list="ledl">? ──no──► ign
    ──► rebuild <datalist id="ledl">: suggestions (with group and source) first, then known ledgers not already listed
 ```
 
-**Code (verbatim, lines 503–508 of ui/index.html):**
+**Code (verbatim, lines 508–513 of ui/index.html):**
 ```javascript
 let SUGT=0;
 document.addEventListener("input",e=>{const el=e.target;if(!el.matches||!el.matches('input[list="ledl"]'))return;clearTimeout(SUGT);const q=el.value.trim();if(q.length<2)return;
@@ -1138,7 +1145,7 @@ GO C1 ──► S.clients ──► cards (one per .vfw file) ──► click / 
 (the after("C1",…) add-on at line 887 adds the folder boxes and the data-folder section)
 ```
 
-**Code (verbatim, lines 513–529 of ui/index.html):**
+**Code (verbatim, lines 518–536 of ui/index.html):**
 ```javascript
 SCREENS.C1=async v=>{
   v.className="main page";
@@ -1149,15 +1156,19 @@ SCREENS.C1=async v=>{
    <div class="form"><div class="f"><label>Client name</label><input id="nName" placeholder="Legal name"></div><div class="f"><label>GSTIN</label><input id="nG" placeholder="15 characters" maxlength="15" style="text-transform:uppercase"></div>
    <div class="f"><label>Financial year</label><select id="nFy"><option>2026-27</option><option>2025-26</option><option>2027-28</option></select></div><div class="f" style="align-self:end"><button class="btn pri" id="nGo">Create workspace</button></div></div></section>
   <section class="sec"><div><h2>Workspace from another PC</h2><div class="lead">Each PC keeps its own workspace key. Type the recovery key of the PC that made the file (S5 on that PC). VoucherFlow encrypts the copy with this PC's key.</div></div><div class="form"><div class="f full"><label>Recovery key</label><input id="bKey" autocomplete="off" placeholder="XXXXXXXX-XXXXXXXX-… (64 characters)"></div><div class="f"><input type="file" id="bFile" accept=".vfw" hidden><button class="btn" id="bGo">Choose the .vfw file…</button></div></div></section>
+  <section class="sec"><div><h2>Erase a client</h2><div class="lead">DPDP Act erasure: removes the client's workspace, folders, backups on this PC and its patterns in the firm store. It cannot be undone. Books may have to be kept for a period set by law; check that first.</div></div><div class="form"><div class="f"><label>Client</label><select id="eF">${(S.clients||[]).map(c=>`<option value="${esc(c.file)}">${esc(c.name||c.file)} · ${esc(c.fy||"")}</option>`).join("")}</select></div><div class="f" style="align-self:end"><button class="btn" id="eGo"${(S.clients||[]).length?"":" disabled"}>Erase…</button></div></div></section>
   <section class="sec"><div><h2>Demo workspace</h2><div class="lead">Fictional textile mill, April 2026: sales and purchase registers, a GSTR-2B JSON and a bank statement, imported through the same path as real files.</div></div><div><button class="btn" id="demo">Load demo workspace</button></div></section>
   </div>`;
   v.querySelectorAll(".card").forEach(c=>{const open=async()=>{if(await run(()=>api("/api/client/open",{file:c.dataset.file}),"Workspace opened")){await refresh();await loadLedgers();go("P1");}};c.onclick=open;c.onkeydown=e=>{if(e.key==="Enter")open();};});
   $("#nGo").onclick=async()=>{if(await run(()=>api("/api/client/create",{name:$("#nName").value,gstin:$("#nG").value,fy:$("#nFy").value}),"Workspace created")){await refresh();go("C2");}};
+  $("#eGo").onclick=()=>eraseClient($("#eF").value);
   $("#demo").onclick=async()=>{if(await run(()=>api("/api/demo",{}),"Demo workspace loaded")){await refresh();await loadLedgers();go("P1");}};
   $("#bGo").onclick=()=>$("#bFile").click();
   $("#bFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=await run(async()=>{const res=await fetch(`/api/workspace/bring?name=${encodeURIComponent(f.name)}&key=${encodeURIComponent($("#bKey").value)}&t=${TOKEN}`,{method:"POST",body:await f.arrayBuffer(),headers:{"X-VF-Token":TOKEN}});const j=await res.json();if(!res.ok||j.error)throw new Error(j.error||res.statusText);return j;},r=>r.file+" is now in the clients list");if(r){await refresh();go("C1");}};
 };
 ```
+
+> Beta 1.5: S1 has the GSTIN names section, and C1 has the Erase a client section with the button `eGo`.
 
 **How it works, part by part:**
 1. `SCREENS.C1=async v=>{…}` — a screen is an async function that receives the main element `v`. It is stored in the `SCREENS` object under its code.
@@ -1190,7 +1201,7 @@ send: build query (name, kind, account, force, password, bank format) ──► 
 
 The part of the screen above this block (lines 531–543) is one long template: a "Bring in files" section (kind, bank ledger, PDF password, bank format, drop area), an "Inbox folder" section, and a table of batches built with `b.map(x=>…)`.
 
-**Code (verbatim, lines 544–556 of ui/index.html):**
+**Code (verbatim, lines 567–579 of ui/index.html):**
 ```javascript
   const send=async(f,force,extra)=>{const q=new URLSearchParams({name:f.name,kind:$("#kind").value,account:$("#acct").value,force:force?"1":"0",...($("#pwd").value?{pwd:$("#pwd").value}:{}),...($("#pres").value?{preset:$("#pres").value}:{}),...(extra||{})});
     const buf=await f.arrayBuffer();try{const r=await api("/api/import?"+q,buf,true);
@@ -1237,7 +1248,7 @@ GET /api/ledgers ──► tl = set of Tally ledger names (upper-case)
 [Save ledgers] ──► POST settings {led_*: value}
 ```
 
-**Code (verbatim, lines 558–570 of ui/index.html):**
+**Code (verbatim, lines 581–593 of ui/index.html):**
 ```javascript
 SCREENS.C3=async v=>{
   v.className="main page";
@@ -1279,7 +1290,7 @@ GET masters/plan + coa/groups (tally) + coa/groups (zoho)
    [Create N missing masters in Tally] ──► POST masters/create ──► result dialog ──► go C3
 ```
 
-**Code (verbatim, lines 572–590 of ui/index.html):**
+**Code (verbatim, lines 595–613 of ui/index.html):**
 ```javascript
 async function mastersPanel(host){
   const m=S.meta;const P=await api("/api/masters/plan");const G=await api("/api/coa/groups?books=tally");const Z=await api("/api/coa/groups?books=zoho");
@@ -1330,7 +1341,7 @@ screen: GET /api/docs?kind=sales ──► counts for 4 tabs (To post · Blocked
    [Set ledger…] ──► POST doc/set for all ticked rows
 ```
 
-**Code (verbatim, lines 592–641 of ui/index.html):**
+**Code (verbatim, lines 615–664 of ui/index.html):**
 ```javascript
 function docScreen(kind,ref,title){
   return async v=>{
@@ -1418,7 +1429,7 @@ GET /api/recon ──► lines L with bucket (MATCHED, VALUE_DIFF, PROPOSED, AMB
    ──► Grid: books columns | 2B columns | pass | tax difference (frozen right)
 ```
 
-**Code (verbatim, lines 643–666 of ui/index.html):**
+**Code (verbatim, lines 666–689 of ui/index.html):**
 ```javascript
 const BK={MATCHED:["✓","ok","Matched"],VALUE_DIFF:["Δ","d","Value difference"],PROPOSED:["?","q","Proposed match"],AMBIGUOUS:["?","q","Ambiguous"],ONLY_2B:["Δ","d","Only in 2B"],ONLY_BOOKS:["Δ","d","Only in books"],NOT_CAPTURED:["?","q","No invoice number in books"]};
 SCREENS.P3=async v=>{
@@ -1471,7 +1482,7 @@ click action ──► POST recon/decide {id, action, remark} ──► toast me
 [Run reconciliation] ──► confirm (replaces lines and decisions) ──► POST recon/run
 ```
 
-**Code (verbatim, lines 667–682 of ui/index.html):**
+**Code (verbatim, lines 690–705 of ui/index.html):**
 ```javascript
   ],note:"Tax diff = books less 2B",onSelect:r=>{const dr=$("#drawer");if(!r){dr.innerHTML="";return;}
     const cell=(a,b,f)=>{const bad=r.b_id&&r.p_id&&String(a)!==String(b);return `<span class="m${bad?" bad":""}">${f?f(a):esc(a)}</span><span class="m${bad?" bad":""}">${f?f(b):esc(b)}</span>`;};
@@ -1514,7 +1525,7 @@ click action ──► POST recon/decide {id, action, remark} ──► toast me
 GO P4 ──► header + two empty boxes ──► repInto(#r1,"R1") ──► repInto(#r2,"R2")
 ```
 
-**Code (verbatim, lines 684–686 of ui/index.html):**
+**Code (verbatim, lines 707–709 of ui/index.html):**
 ```javascript
 SCREENS.P4=async v=>{v.className="main page";v.innerHTML=head("P4","GSTR-1 & 3B working","Built from the imported sales register, GSTR-1 JSON, purchase register and GSTR-2B. Review before filing.")+`<div class="pagebody"><div class="rep" id="r1"></div><div class="rep" id="r2"></div></div>`;
   await repInto($("#r1"),"R1");await repInto($("#r2"),"R2");};
@@ -1540,7 +1551,7 @@ GET /api/map?kind=sales ──► one row per (rate, supply) found in unposted d
    [Save as firm template] / [Load firm template] ──► POST map/template/save | load
 ```
 
-**Code (verbatim, lines 687–706 of ui/index.html):**
+**Code (verbatim, lines 710–729 of ui/index.html):**
 ```javascript
 SCREENS.P5=async v=>{
   v.className="main page";const kind=CTX.p5kind||"sales";const M=await api(`/api/map?kind=${kind}`);
@@ -1635,7 +1646,7 @@ bankCols() ──► array of column objects ──► Grid(…, cols:bankCols()
 frozen left: row no · ✓ · date     frozen right: running balance     droppable: UTR (1), Basis (4), Flags (3), Vch (6)
 ```
 
-**Code (verbatim, lines 729–741 of ui/index.html):**
+**Code (verbatim, lines 774–786 of ui/index.html):**
 ```javascript
 function bankCols(g){return [
   {k:"src_row",h:"",min:40,ideal:40,frz:"L",cls:"rn"},tkCol,
@@ -1677,7 +1688,7 @@ function bankCols(g){return [
    ──► POST rule/save ──► server gives the number U0001, U0002… ──► re-classify ──► reload B1
 ```
 
-**Code (verbatim, lines 742–751 of ui/index.html):**
+**Code (verbatim, lines 787–796 of ui/index.html):**
 ```javascript
 async function ruleFromFilter(g){
   const pat=g.words().toUpperCase();if(!pat){toast("Type words in the filter first, for example the counterparty name",1);return;}
@@ -1716,7 +1727,7 @@ GET /api/bank[?account=] ──► rows R ──► tabs: All · Suspense · Fla
    order of classification: override ► rule ► memory ► library ► Suspense
 ```
 
-**Code (verbatim, lines 752–795 of ui/index.html):**
+**Code (verbatim, lines 797–841 of ui/index.html):**
 ```javascript
 SCREENS.B1=async v=>{
   let tab=CTX.tabB1||"all";
@@ -1724,7 +1735,7 @@ SCREENS.B1=async v=>{
   const k={all:R.length,susp:R.filter(r=>r.ledger==="Suspense"&&!DONE(r.status)).length,flag:R.filter(r=>r.flag).length,open:R.filter(r=>!DONE(r.status)).length,done:R.filter(r=>DONE(r.status)).length};
   const filt=t=>R.filter(r=>t==="all"||(t==="susp"&&r.ledger==="Suspense"&&!DONE(r.status))||(t==="flag"&&r.flag)||(t==="open"&&!DONE(r.status))||(t==="done"&&DONE(r.status)));
   const acc=d.accounts.length>1?`<select id="acc" class="btn">${d.accounts.map(a=>`<option${a.account===d.account?" selected":""}>${esc(a.account)}</option>`).join("")}</select><span class="vsep"></span>`:"";
-  const cmd=`${acc}<button class="btn pri" id="pT">Post to Tally</button><button class="btn" id="pX">Export Tally XML</button><button class="btn" id="pZ">Export for Zoho</button><span id="selwhy">${why("Suspense rows cannot be posted")}</span><span class="vsep"></span><button class="btn" id="setL">Set ledger…</button><button class="btn" id="rff">Rule from filter…</button><button class="btn" id="spl">Split…</button><button class="btn" id="rc">Re-apply rules</button><button class="btn" id="sim">Suggest from similar rows</button>${S.meta.ai_mode!=="off"?'<button class="btn" id="aiS">Ask AI (masked)</button>':""}<button class="btn" id="cfm">Confirm suggestions</button><button class="ghost" id="drw">Hide evidence ⟩</button>`;
+  const cmd=`${acc}<button class="btn pri" id="pT">Post to Tally</button><button class="btn" id="pX">Export Tally XML</button><button class="btn" id="pZ">Export for Zoho</button><span id="selwhy">${why("Suspense rows cannot be posted")}</span><span class="vsep"></span><button class="btn" id="setL">Set ledger…</button><button class="btn" id="rff">Rule from filter…</button><button class="btn" id="spl">Split…</button><button class="btn" id="rc">Re-apply rules</button><button class="btn" id="chn" title="Agents in order, cheapest first; stops for you before posting">Run chain</button><button class="btn" id="sim">Suggest from similar rows</button>${S.meta.ai_mode!=="off"?'<button class="btn" id="aiS">Ask AI (masked)</button>':""}<button class="btn" id="cfm">Confirm suggestions</button><button class="ghost" id="drw">Hide evidence ⟩</button>`;
   workLayout(v,"B1","Bank statement",R.length?`${esc(d.account)} · ${dmy(R[0].txn_date)} to ${dmy(R[R.length-1].txn_date)} · ${R.length} rows · order: override → rule → memory → library → Suspense`:"Import a bank statement in C2",cmd,
     tabsHtml([["all","All",k.all],["susp","Suspense",k.susp,k.susp>0],["flag","Flags",k.flag,k.flag>0],["open","To post",k.open],["done","Posted or exported",k.done]],tab));
   if(!R.length){$("#work").outerHTML=`<div class="empty"><h3>No bank statement yet</h3>Import one in C2. Give the bank ledger's name as it appears in Tally.</div>`;return;}
@@ -1751,9 +1762,10 @@ sha256 ${esc(r.sha256.slice(0,4))}…${esc(r.sha256.slice(-4))} · imported ${es
   wireTabs(v,t=>{tab=t;CTX.tabB1=t;v.querySelectorAll(".strip button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));g.set(filt(t));});
   const reload=async()=>{await refresh();go("B1");};
   $("#spl").onclick=()=>{const ids=[...g.checked];const r=R.find(x=>x.id===(ids.length===1?ids[0]:CTX.selB1));if(!r||ids.length>1)return toast("Select one row to split",1);if(DONE(r.status))return toast("This row is posted or exported",1);splitDlg(r,async()=>{CTX.selB1=r.id;await refresh();go("B1");});};
+  $("#chn").onclick=async()=>{const r=await run(()=>api("/api/chain/run",{chain:"C1"}));if(r){await chainDlg(r);reload();}};
   $("#sim").onclick=async()=>{if(await run(()=>api("/api/bank/similar",{}),r=>`${r.suggested} Suspense row(s) given a suggestion. Confirm each one before you post.`))reload();};
   if($("#aiS"))$("#aiS").onclick=async()=>{const r=await run(()=>api("/api/ai/suggest",{ids:[...g.checked]}));if(r){await dlg("AI suggestions",`<p>Masked text only was sent. Each suggestion waits for you to confirm it.</p><table class="plain"><tbody>${r.results.map(x=>`<tr><td>#${x.id}</td><td>${esc(x.outcome)}</td></tr>`).join("")||"<tr><td>No Suspense rows to send.</td></tr>"}</tbody></table>`);reload();}};
-  $("#cfm").onclick=async()=>{const sug=R.filter(r=>/^(AI|Similar)/.test(r.basis||""));const pick=g.checked.size?sug.filter(r=>g.checked.has(r.id)):sug;if(!pick.length)return toast("No suggestions to confirm",1);
+  $("#cfm").onclick=async()=>{const sug=R.filter(r=>/^(AI|Similar|Firm)/.test(r.basis||"")&&!DONE(r.status));const pick=g.checked.size?sug.filter(r=>g.checked.has(r.id)):sug;if(!pick.length)return toast("No suggestions to confirm",1);
     const ok=await dlg("Confirm suggestions",`<p>${pick.length} row(s). Each row keeps the suggested ledger and counts as your decision for the learner.</p>`,[["Cancel",null],["Confirm","y",1]]);if(ok&&await run(()=>api("/api/bank/confirm",{ids:pick.map(r=>r.id)}),r=>`${r.confirmed} confirmed`))reload();};
   $("#pT").onclick=()=>postFlow("bank",[...g.checked],"tally",R,reload);$("#pX").onclick=()=>postFlow("bank",[...g.checked],"xml",R,reload);$("#pZ").onclick=()=>postFlow("bank",[...g.checked],"zoho",R,reload);
   $("#rff").onclick=()=>ruleFromFilter(g);
@@ -1763,6 +1775,8 @@ sha256 ${esc(r.sha256.slice(0,4))}…${esc(r.sha256.slice(-4))} · imported ${es
   $("#drw").onclick=e=>{const w=$("#work");w.classList.toggle("nodrawer");CTX.drawer=!w.classList.contains("nodrawer");e.target.textContent=w.classList.contains("nodrawer")?"Show evidence ⟨":"Hide evidence ⟩";};
 };
 ```
+
+> Beta 1.5: B1 has a Run chain button (`chn`). The Confirm button now also takes Firm rows and skips rows already done.
 
 **How it works, part by part:**
 1. `CTX.acct=d.account;const R=d.rows;` — the server returns the current bank account and its rows. With several accounts a `<select id="acc">` appears (`d.accounts.length>1?…:""`); changing it sets `CTX.acct` and calls `go("B1")`.
@@ -1794,7 +1808,7 @@ GET /api/suspense ──► groups [{key, dir, rows}] ──► one section per 
 [Query client] ──► addQuery for the group
 ```
 
-**Code (verbatim, lines 797–813 of ui/index.html):**
+**Code (verbatim, lines 843–859 of ui/index.html):**
 ```javascript
 SCREENS.B2=async v=>{
   v.className="main page";const G=await api("/api/suspense");
@@ -1986,7 +2000,7 @@ add-ons:  B4 ► "Statement profiles learned"     C2 ► "Returns into books" (G
           C1 ► client folder box, data-folder section, folder shown on cards
 ```
 
-**Code (verbatim, lines 878–895 of ui/index.html):**
+**Code (verbatim, lines 924–941 of ui/index.html):**
 ```javascript
 const after=(ref,fn)=>{const f=SCREENS[ref];SCREENS[ref]=async v=>{await f(v);const pb=v.querySelector(".pagebody")||v;await fn(v,pb);};};
 after("B4",async(v,pb)=>{const P=await api("/api/bank/profiles").catch(()=>[]);pb.insertAdjacentHTML("beforeend",`<section class="sec" style="grid-template-columns:1fr;max-width:none"><div><h2>Statement profiles learned</h2><div class="lead">When a statement reads cleanly (the balance carries row to row), VoucherFlow saves its layout as a profile, for example CB_BKST_V1 for Canara Bank. The next statement with the same layout is recognised by name. A new layout from the same bank becomes the next version.</div></div>
@@ -2102,7 +2116,7 @@ Q1: GET /api/queries ──► tabs Open / Answered / Closed / All ──► Gri
    [Export R5] ──► xlsx to send    [Export for client (.vfq)] ──► file the client fills; import the reply in C2
 ```
 
-**Code (verbatim, lines 1104–1124 of ui/index.html):**
+**Code (verbatim, lines 1161–1181 of ui/index.html):**
 ```javascript
 async function addQuery(source,ref,dt,amt,text){
   const x=await dlg("Add to query register",`<div class="f"><label>Query to the client</label><textarea data-f="t">${esc(text)}</textarea></div>`,[["Cancel",null],["Add","a",1]]);
@@ -2230,7 +2244,7 @@ GET /api/rules ──► library_on? ──► Off/On switch ──► POST sett
 table of library rules (read only)
 ```
 
-**Code (verbatim, lines 1156–1161 of ui/index.html):**
+**Code (verbatim, lines 1213–1218 of ui/index.html):**
 ```javascript
 SCREENS.L3=async v=>{
   v.className="main page";const d=await api("/api/rules");
@@ -2316,7 +2330,7 @@ portalRun(body) ──► POST portal/start ──► dialog ──► loop ever
 portalCollect ──► POST portal/collect ──► list of imported batches ──► go S1
 ```
 
-**Code (verbatim, lines 1211–1237 of ui/index.html):**
+**Code (verbatim, lines 1301–1327 of ui/index.html):**
 ```javascript
 async function portalCollect(){const r=await run(()=>api("/api/portal/collect",{}));if(!r)return;
   const L=r.imported.map(x=>`<li>${esc(x.file)}: ${x.error?esc(x.error):x.result.duplicate?"already imported earlier":`batch #${x.result.batch} · ${esc(x.result.kind)} · ${x.result.rows} rows`}</li>`).join("");
@@ -2535,7 +2549,7 @@ for each id in R1…R15: SCREENS[id] = screen ──► header + [Export XLSX] [
 dl(id) / dlPath(url) ──► hidden <a download href="…&t=TOKEN"> click ──► browser saves the file
 ```
 
-**Code (verbatim, lines 1325–1332 of ui/index.html):**
+**Code (verbatim, lines 1415–1422 of ui/index.html):**
 ```javascript
 function dlPath(p,msg){const a=document.createElement("a");a.href=p+(p.includes("?")?"&":"?")+"t="+TOKEN;a.download="";document.body.appendChild(a);a.click();a.remove();toast(msg||"Saved to your Downloads folder");}
 function dl(id){const a=document.createElement("a");a.href=`/api/report?id=${id}&fmt=xlsx&t=${TOKEN}`;a.download="";document.body.appendChild(a);a.click();a.remove();toast(id+" exported to your Downloads folder");}
@@ -2583,7 +2597,7 @@ click Dark / accent dot / colour box / Compact ──► write localStorage (vfT
    ──► applyLook(): set <html data-theme / data-accent / data-density> or --accent ──► CSS variables do the rest
 ```
 
-**Code (verbatim, lines 1365–1375 of ui/index.html):**
+**Code (verbatim, lines 1455–1465 of ui/index.html):**
 ```javascript
 const H=document.documentElement;
 function contrast(hex){const c=hex.match(/\w\w/g).map(x=>parseInt(x,16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4));const L=.2126*c[0]+.7152*c[1]+.0722*c[2];return 1.05/(L+.05);}
@@ -2623,7 +2637,7 @@ Enter / click on a data hit ──► CTX["q_"+screen] = the hit's text ──�
 F1 ──► help for the current screen
 ```
 
-**Code (verbatim, lines 1376–1393 of ui/index.html):**
+**Code (verbatim, lines 1466–1483 of ui/index.html):**
 ```javascript
 /* Dual-purpose bar (Ctrl+K, Ctrl+F): screens first, then the open client's data. Choosing a data hit opens
    its screen with the screen's filter set to the hit, so the row is in view. */
@@ -2670,7 +2684,7 @@ applyLook() ──► no TOKEN? ──► "Start VoucherFlow from its program fi
             ──► client open? ──► loadLedgers() ──► go P1      else go C1
 ```
 
-**Code (verbatim, lines 1395–1397 of ui/index.html):**
+**Code (verbatim, lines 1485–1487 of ui/index.html):**
 ```javascript
 (async()=>{applyLook();if(!TOKEN){document.body.innerHTML='<div class="empty" style="padding:80px"><h3>Start VoucherFlow from its program file</h3>This page opens with a session key. Run VoucherFlow.exe again.</div>';return;}
   try{await refresh();}catch(e){document.body.innerHTML=`<div class="empty" style="padding:80px"><h3>VoucherFlow is not running</h3>${esc(e.message)}</div>`;return;}

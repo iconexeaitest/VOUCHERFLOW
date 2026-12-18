@@ -71,6 +71,15 @@ CREATE TABLE IF NOT EXISTS ledger_map(
 CREATE TABLE IF NOT EXISTS ledger_group(
   name TEXT PRIMARY KEY COLLATE NOCASE, tally_group TEXT, zoho_type TEXT, source TEXT, updated TEXT);
 CREATE TABLE IF NOT EXISTS grule_off(grule_id INTEGER PRIMARY KEY, ts TEXT, actor TEXT);
+CREATE TABLE IF NOT EXISTS chain_run(
+  id INTEGER PRIMARY KEY, chain TEXT NOT NULL, trigger TEXT NOT NULL, actor TEXT NOT NULL, started TEXT NOT NULL, ended TEXT,
+  steps TEXT, ai_calls INTEGER DEFAULT 0, outcome TEXT, ms INTEGER, summary TEXT);
+CREATE TABLE IF NOT EXISTS chain_vote(
+  id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, bank_id INTEGER NOT NULL, agent TEXT NOT NULL, ledger TEXT NOT NULL,
+  vtype TEXT, conf REAL, basis TEXT);
+CREATE INDEX IF NOT EXISTS chain_vote_run ON chain_vote(run_id, bank_id);
+CREATE TABLE IF NOT EXISTS ledger_alias(
+  name TEXT PRIMARY KEY COLLATE NOCASE, books_name TEXT NOT NULL, basis TEXT, ts TEXT, actor TEXT);
 CREATE TABLE IF NOT EXISTS tally_book(
   id INTEGER PRIMARY KEY, pulled TEXT NOT NULL, account TEXT NOT NULL, vdate TEXT, vno TEXT, vtype TEXT, reference TEXT, narr TEXT, amount INTEGER);
 "#;

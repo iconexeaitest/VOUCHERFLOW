@@ -479,6 +479,7 @@ def run_v5(data):
     check(any(c_.get("gst_no") == "33AAGFG1102N1ZR" and c_.get("contact_type") == "customer" for c_ in cts) and any(l_.get("customer_id") for l_ in js[-1]["line_items"]), "Zoho: parties created as contacts; journal party line carries the contact", (cts[:2], js[-1] if js else None))
     check(call("/api/state")["meta"]["books"] == "zoho", "a Zoho sign-in switches suggestions to Zoho account types")
     run_v5b(data)
+    run_v6(data)
 
 def run_v5b(data):
     """0.5 beta 1, second batch: rule codes, statement profiles, client reply -> ledger, GSTR-2B into books, client folders."""
@@ -518,6 +519,199 @@ def run_v5b(data):
     check(any(h_["ref"] == "P1" for h_ in sr) and any(h_["ref"] == "B1" or h_["ref"] == "P1" for h_ in sa), "global find returns documents by party and by amount", (sr[:2], sa[:2]))
     x = call("/api/datafolder", {"path": "relative/path"})
     check("error" in x, "a data folder must be a full path to a writable folder", x)
+
+def ws_sql(data, file, sql):
+    """Reads the encrypted workspace directly, for facts the API does not show (for example the posting table)."""
+    import sqlcipher3
+    key = open(os.path.join(data, ".dbkey")).read().strip()
+    con = sqlcipher3.connect(os.path.join(data, "clients", file)); con.execute(f"PRAGMA key = \"x'{key}'\"")
+    try:
+        return con.execute(sql).fetchall()
+    finally:
+        con.close()
+
+def svc_stats(port, path="/stats"):
+    return json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}{path}").read())
+
+def bank_csv(rows):
+    """rows: (dd/mm/yyyy, narration, withdrawal, deposit) in rupees; a running balance is added."""
+    bal, out = 500000.0, "Date,Narration,Withdrawal,Deposit,Balance\n"
+    for d, n, w, c in rows:
+        bal += (c or 0) - (w or 0)
+        out += f"{d},{n},{w or ''},{c or ''},{bal:.2f}\n"
+    return out.encode()
+
+def new_client(name):
+    w = call("/api/client/create", {"name": name, "fy": "2026-27"})
+    return w.get("file", "")
+
+def row_by_narr(narr):
+    return next((r_ for r_ in call("/api/bank")["rows"] if r_["narr"] == narr), {})
+
+def run_v6(data):
+    """Beta 1.5: chain C1 and its agents, switches, AI budget, agent trust, cross-client learning, the Audit
+    agent's name dedupe, GSTIN names (public search stand-in, signed-in file), and DPDP client erasure."""
+    open(os.path.join(data, "gstin_search.json"), "w").write(json.dumps({
+        "captcha_url": f"http://127.0.0.1:{PORTAL}/services/captcha", "search_url": f"http://127.0.0.1:{PORTAL}/services/api/search/taxpayerDetails",
+        "referer": f"http://127.0.0.1:{PORTAL}/services/searchtp"}))
+    # ---------- client A: chain C1 by hand, nothing posted, rows set by the chain wait for a person
+    a_file = new_client("Mannar and Company")
+    call("/api/settings", {"tally_port": str(TALLY)})
+    im = imp("mannar_apr.csv", bank_csv([
+        ("02/04/2026", "SUNDARAM LATHE TURNING SETTLEMENT APR BILL FEB", 5000, None),
+        ("03/04/2026", "RAVINDRA LATHE TURNING SETTLEMENT APR BILL FEB", 5200, None),
+        ("04/04/2026", "QWRTZ PLOKM 0011", 700, None),
+        ("05/04/2026", "VBNMX ASDFG 0012", 800, None)]), kind="bank", account="Mannar CA 5501")
+    first = row_by_narr("SUNDARAM LATHE TURNING SETTLEMENT APR BILL FEB")
+    call("/api/bank/set", {"ids": [first["id"]], "ledger": "Job Work Charges", "vtype": "Payment"})
+    posts_before = ws_sql(data, a_file, "SELECT COUNT(*) FROM posting")[0][0]
+    r = call("/api/chain/run", {"chain": "C1"})
+    steps = r.get("steps", [])
+    gate = (steps[-1].get("out") if steps else None) or {}
+    check(isinstance(r.get("id"), int) and r.get("outcome") and len(steps) == 9 and steps[-1].get("agent") == "Gate" and {"to_confirm", "disagree", "suspense"} <= set(gate),
+          "C1 manual run returns an id, an outcome and 9 steps ending at the Gate with its three counts", (im, r.get("outcome"), [x.get("agent") for x in steps], gate))
+    posts_after = ws_sql(data, a_file, "SELECT COUNT(*) FROM posting")[0][0]
+    check(posts_after == posts_before and "chain.run" in json.dumps(sheets("R9")), "the chain posts nothing and leaves a chain.run entry in the audit trail (R9)", (posts_before, posts_after))
+    ov = call("/api/chain")
+    check(ov.get("agents") and all(a_["trust"] == 80 for a_ in ov["agents"] if a_["decisions"] == 0) and any(a_["agent"] == "Firm" and a_["trust"] == 80 and a_["decisions"] == 0 for a_ in ov["agents"]),
+          "an agent nobody has judged yet starts at trust 80", ov.get("agents"))
+    sim = row_by_narr("RAVINDRA LATHE TURNING SETTLEMENT APR BILL FEB")
+    pb = call("/api/post", {"table": "bank", "ids": [sim["id"]], "target": "xml"})
+    msg1 = (pb.get("results") or [{}])[0].get("message", "")
+    cf = call("/api/bank/confirm", {"ids": [sim["id"]]})
+    pa = call("/api/post", {"table": "bank", "ids": [sim["id"]], "target": "xml"})
+    msg2 = (pa.get("results") or [{}])[0].get("message", "")
+    check(sim.get("basis", "").startswith(("Similar", "Firm")) and "not yet confirmed" in msg1 and cf.get("confirmed") == 1 and "not yet confirmed" not in msg2,
+          "a row the chain set is blocked from posting until a person confirms it", (sim.get("basis"), sim.get("ledger"), msg1, cf, msg2))
+    # ---------- the switch: off means an import does not start the chain
+    last_run = lambda: max([x_["id"] for x_ in call("/api/chain").get("runs", [])] or [0])
+    before = last_run()
+    call("/api/chain/settings", {"chain_c1": "off"})
+    off = imp("mannar_b.csv", bank_csv([("06/04/2026", "HJKLP ZXCVB 0021", 650, None)]), kind="bank", account="Mannar CA 5502")
+    ran_off = last_run() != before
+    call("/api/chain/settings", {"chain_c1": "on"})
+    on = imp("mannar_c.csv", bank_csv([("07/04/2026", "YUIOP TREWQ 0031", 660, None)]), kind="bank", account="Mannar CA 5503")
+    check(not ran_off and not any("Chain C1" in n_ for n_ in off.get("notes", [])) and any("Chain C1 ran" in n_ for n_ in on.get("notes", [])) and last_run() > before,
+          "a bank import starts the chain only when its switch is on", (off.get("notes"), on.get("notes")))
+    call("/api/chain/settings", {"chain_c1": "off"})
+    # ---------- AI budget: one call per run, the rest wait
+    call("/api/settings", {"ai_mode": "cloud", "ai_provider": "Anthropic (Claude)", "ai_model": "test-model", "ai_endpoint": f"http://127.0.0.1:{SVC}"})
+    call("/api/ai/key", {"key": "sk-test"})
+    call("/api/chain/settings", {"ai_cap_batch": 1})
+    susp = [r_ for r_ in call("/api/bank")["rows"] if r_["ledger"] == "Suspense" and r_["status"] not in ("posted", "exported")]
+    seen = svc_stats(SVC)["ai_calls"]
+    rb = call("/api/chain/run", {"chain": "C1"})
+    seen2 = svc_stats(SVC)["ai_calls"]
+    check(len(susp) >= 2 and rb.get("ai_calls") == 1 and str(rb.get("outcome", "")).startswith("stopped: AI budget reached") and seen2 - seen == 1,
+          "with the AI budget at 1 the chain makes exactly one call and stops with 'AI budget reached' (the provider saw one request)", (len(susp), rb.get("ai_calls"), rb.get("outcome"), seen, seen2))
+    # ---------- cross-client learning: two clients decide the same counterparty the same way, a third borrows it
+    firm_before = call("/api/chain")
+    p_files = []
+    for nm, acct in (("Angu Mark Company", "Angu CA 6601"), ("Kokraan Mekraan Traders", "Kokraan CA 6602")):
+        pf = new_client(nm); p_files.append(pf)
+        imp("p_bank.csv", bank_csv([("08/04/2026", "NEFT ZORVAN QUILLON 0101", 1100, None), ("09/04/2026", "NEFT ZORVAN QUILLON 0102", 1200, None), ("10/04/2026", "NEFT ZORVAN QUILLON 0103", 1300, None)]), kind="bank", account=acct)
+        ids_ = [r_["id"] for r_ in call("/api/bank")["rows"] if "ZORVAN QUILLON" in r_["narr"]]
+        call("/api/bank/set", {"ids": ids_, "ledger": "Staff Welfare Fund", "vtype": "Payment"})
+        call("/api/chain/run", {"chain": "C1"})
+    learned = call("/api/chain")
+    t_file = new_client("Mannar and Company")
+    imp("t_bank.csv", bank_csv([("11/04/2026", "ZORVAN QUILLON 0777", 9100, None), ("11/04/2026", "NEFT ZORVAN QUILLON 0778", 9150, None)]), kind="bank", account="Mannar CA 5509")
+    rt = call("/api/chain/run", {"chain": "C1"})
+    trow = row_by_narr("ZORVAN QUILLON 0777"); mrow = row_by_narr("NEFT ZORVAN QUILLON 0778")
+    fstep = next((x_ for x_ in rt.get("steps", []) if x_.get("agent") == "Firm"), {})
+    n_file = new_client("Mannar and Company")
+    imp("n_bank.csv", bank_csv([("12/04/2026", "ZORVAN QUILLON 0888", 9200, None)]), kind="bank", account="Mannar CA 5510")
+    call("/api/chain/settings", {"firm_learning": "off"})
+    rn = call("/api/chain/run", {"chain": "C1"})
+    nrow = row_by_narr("ZORVAN QUILLON 0888")
+    nstep = next((x_ for x_ in rn.get("steps", []) if x_.get("agent") == "Firm"), {})
+    check(learned.get("firm_patterns", 0) >= firm_before.get("firm_patterns", 0) + 2 and fstep.get("out", {}).get("votes") == 2 and trow.get("ledger") == "Staff Welfare Fund" and (trow.get("basis") or "").startswith("Firm")
+          and nstep.get("out", {}).get("votes") == 0 and nrow.get("ledger") == "Suspense" and "Firm" not in (nrow.get("basis") or ""),
+          "two other clients' matching decisions give a third client a Firm vote (row set, marked Firm); with cross-client learning off there is none",
+          (firm_before.get("firm_patterns"), learned.get("firm_patterns"), fstep, trow.get("basis"), trow.get("ledger"), nstep, nrow.get("basis")))
+    check((mrow.get("basis") or "").startswith("Firm") and mrow.get("ledger") == "Staff Welfare Fund",
+          "a payment-mode word such as NEFT in the narration does not stop the Firm answer (no stray Library vote)", (mrow.get("basis"), mrow.get("ledger"), mrow.get("flag")))
+    # ---------- Audit agent: a ledger already in the books is not created twice
+    k_file = new_client("Kokraan Mekraan Traders")
+    mx = ('<ENVELOPE><BODY><DATA><TALLYMESSAGE><LEDGER NAME="Kokraan Mekraan Traders Private Limited"><PARENT>Sundry Creditors</PARENT></LEDGER>'
+          '<LEDGER NAME="Purchase Local 18%"><PARENT>Purchase Accounts</PARENT></LEDGER></TALLYMESSAGE></DATA></BODY></ENVELOPE>').encode("utf-16-le")
+    call("/api/tally/import_masters?name=books.xml", raw_body=b"\xff\xfe" + mx)
+    gk = gstin_with_check("33AAACK7788Q1Z")
+    pur = ("Supplier GSTIN,Supplier Name,Bill No,Bill Date,Rate,Taxable Value,IGST,CGST,SGST,Cess,Invoice Value,Ledger\n"
+           f"{gk},M/s Kokraan Mekraan Traders Pvt. Ltd.,KM/01,06/04/2026,18,20000.00,0.00,1800.00,1800.00,0.00,23600.00,Purchase Local 18%\n").encode()
+    imp("purch_km.csv", pur, kind="purchase")
+    alias = "M/s Kokraan Mekraan Traders Pvt. Ltd."
+    plan0 = call("/api/masters/plan")
+    pv = call("/api/audit/names", {"apply": False})
+    ap = call("/api/audit/names", {"apply": True})
+    party_after = [d_["party"] for d_ in call("/api/docs?kind=purchase")]
+    check(any(x_.get("name") == alias and x_.get("books") == "Kokraan Mekraan Traders Private Limited" for x_ in ap.get("aliases", [])) and party_after == ["Kokraan Mekraan Traders Private Limited"] and "audit.alias" in json.dumps(sheets("R9")),
+          "the Audit agent changes a spelling variant to the books' ledger name and reports it", (pv.get("aliases"), ap.get("aliases"), party_after))
+    plan1 = call("/api/masters/plan")
+    rows1 = {x_["name"]: x_ for x_ in plan1.get("rows", [])}
+    check(alias in {x_["name"] for x_ in plan0.get("rows", [])} and alias not in rows1 and rows1.get("Kokraan Mekraan Traders Private Limited", {}).get("exists") is True,
+          "the masters plan no longer asks to create the variant; the books' ledger is already there", ([(x_["name"], x_.get("exists")) for x_ in plan0.get("rows", [])], [(x_["name"], x_.get("exists")) for x_ in plan1.get("rows", [])]))
+    # ---------- GSTIN names: GSTR-1 JSON has no party name
+    g, g2 = "33AAACM1234K1ZU", gstin_with_check("33AAACK7788Q1Z")
+    gc = call("/api/gstin/check", {"gstin": g}); gbad = call("/api/gstin/check", {"gstin": "33AAACM1234K1ZV"})
+    g1_file = new_client("Angu Mark Company")
+    def gstr1(ctins):
+        invs = [{"ctin": c_, "inv": [{"inum": f"S/{k+1:03d}", "idt": f"0{k+5}-04-2026", "val": 118000.0, "pos": "33", "rchrg": "N", "inv_typ": "R",
+                 "itms": [{"num": 1, "itm_det": {"rt": 18, "txval": 100000.0, "camt": 9000.0, "samt": 9000.0, "iamt": 0, "csamt": 0}}]}]} for k, c_ in enumerate(ctins)]
+        return json.dumps({"gstin": gstin_with_check("33AAAFK4321K1Z"), "fp": "042026", "gt": 0, "b2b": invs}).encode()
+    gi = imp("gstr1_042026.json", gstr1([g, g2]))
+    unnamed = [d_ for d_ in call("/api/docs?kind=sales") if d_["gstin"] == g]
+    off_try = call("/api/gstin/captcha", {"gstin": g})
+    check(gc.get("state") == "33" and gc.get("pan") == "AAACM1234K" and "check digit" in gbad.get("error", "") and "off" in off_try.get("error", "") and unnamed and not unnamed[0]["party"],
+          "GSTIN checked offline (valid, bad check digit); public search refused while its switch is off; the GSTR-1 invoice has no party name", (gc, gbad, off_try, gi, unnamed[:1]))
+    call("/api/route/public_search", {"on": True})
+    s0 = svc_stats(PORTAL)
+    c1 = call("/api/gstin/captcha", {"gstin": g})
+    bad = call("/api/gstin/answer", {"gstin": g, "captcha": "ZZZZZ"})
+    c2 = call("/api/gstin/captcha", {"gstin": g})
+    good = call("/api/gstin/answer", {"gstin": g, "captcha": "AB12C"})
+    named = [d_ for d_ in call("/api/docs?kind=sales") if d_["gstin"] == g]
+    check(str(c1.get("image", "")).startswith("data:image/png;base64,") and "Invalid Captcha" in bad.get("error", "") and good.get("record", {}).get("legal") == "ANGU MARK COMPANY" and named and named[0]["party"] == "ANGU MARK COMPANY",
+          "a wrong captcha is refused; the right one stores the name and fills the GSTR-1 document's party", (bad, good, [d_["party"] for d_ in named]))
+    s1 = svc_stats(PORTAL)
+    g2_file = new_client("Mannar and Company")
+    imp("gstr1_other.json", gstr1([g]))
+    fl = call("/api/gstin/fill", {})
+    other = [d_ for d_ in call("/api/docs?kind=sales") if d_["gstin"] == g]
+    s2 = svc_stats(PORTAL)
+    check(other and other[0]["party"] == "ANGU MARK COMPANY" and s1["search"] - s0["search"] == 2 and s2 == s1,
+          "a second client importing the same GSTIN gets the name from the firm table with no portal search", (fl.get("filled"), [d_["party"] for d_ in other], s0, s1, s2))
+    call("/api/route/public_search", {"on": False})
+    # ---------- signed-in search leaves a file in the portal inbox
+    call("/api/client/open", {"file": g1_file})
+    inbox = os.path.join(data, "portal_inbox", g1_file.replace(".vfw", "")); os.makedirs(inbox, exist_ok=True)
+    fn = os.path.join(inbox, "gstin_names_test.json")
+    open(fn, "w").write(json.dumps([{"gstin": g2, "lgnm": "MANNAR AND COMPANY", "tradeNam": "MANNAR", "sts": "Active", "ctb": "Proprietorship", "rgdt": "01/07/2017"}]))
+    co = call("/api/gstin/collect", {})
+    d2 = [d_ for d_ in call("/api/docs?kind=sales") if d_["gstin"] == g2]
+    check(co.get("saved") == 1 and not os.path.exists(fn) and os.path.exists(os.path.join(inbox, "done", "gstin_names_test.json")) and d2 and d2[0]["party"] == "MANNAR AND COMPANY",
+          "a name file from the signed-in search is stored, fills the document, and moves to done/", (co, [d_["party"] for d_ in d2]))
+    # ---------- DPDP erasure of the first cross-client source
+    victim = p_files[0]
+    call("/api/client/open", {"file": victim})
+    call("/api/open_outbox", {})
+    stem = victim.replace(".vfw", ""); ws_path = os.path.join(data, "clients", victim); outbox = os.path.join(data, "outbox", stem)
+    pv = call(f"/api/client/erase?file={victim}")
+    name = pv.get("name", "")
+    e1 = call("/api/client/erase", {"file": victim, "confirm": "Some Other Client", "retention_ok": True})
+    e2 = call("/api/client/erase", {"file": victim, "confirm": name, "retention_ok": False})
+    check(any(p_.get("path") == ws_path for p_ in pv.get("paths", [])) and "Type the client's name" in e1.get("error", "") and "retention" in e2.get("error", "") and os.path.exists(ws_path),
+          "erase preview lists the workspace path; a wrong typed name and an unconfirmed retention period are both refused", (pv.get("paths"), e1, e2))
+    call("/api/client/open", {"file": t_file})
+    pat_before = call("/api/chain")
+    call("/api/client/open", {"file": victim})
+    ex = call("/api/client/erase", {"file": victim, "confirm": name, "retention_ok": True})
+    call("/api/client/open", {"file": t_file})
+    pat_after = call("/api/chain")
+    listed = [c_["file"] for c_ in call("/api/state").get("clients", [])]
+    check(ex.get("erased") is True and not os.path.exists(ws_path) and not os.path.exists(outbox) and victim not in listed and pv.get("firm_patterns", 0) >= 1
+          and pat_after.get("firm_patterns") == pat_before.get("firm_patterns") - pv.get("firm_patterns") and pat_after.get("firm_clients") == pat_before.get("firm_clients") - 1,
+          "erasure deletes the workspace and its outbox, removes the client's firm patterns and drops it from the client list", (ex, victim in listed, pv.get("firm_patterns"), pat_before.get("firm_patterns"), pat_after.get("firm_patterns")))
 
 if __name__ == "__main__":
     main()

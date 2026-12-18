@@ -1,7 +1,7 @@
 """Stand-in GST portal pages for the portal-session test. It is NOT the real portal: it has only the boxes,
 lists and buttons the recipe looks for, so that the browser driver can be tested end to end.
 Usage: python3 fakeportal.py PORT GSTR2B_JSON_FILE"""
-import json, sys
+import base64, json, secrets, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT, SRC = int(sys.argv[1]), sys.argv[2]
@@ -9,6 +9,11 @@ DOC = json.load(open(SRC))
 DOC["_stand_in"] = 1  # a different SHA-256 from the sample already imported by hand
 CAPTCHA = ('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#eee"/>'
            '<text x="10" y="28" font-size="22" font-family="monospace">7Q4K2</text></svg>')
+
+# Public Search Taxpayer stand-in (fictional names only): the captcha is always AB12C and belongs to the cookie it was issued with.
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+COOKIES, STATS = set(), {"captcha": 0, "search": 0}
+TAXPAYERS = {"33AAACM1234K1ZU": {"gstin": "33AAACM1234K1ZU", "lgnm": "ANGU MARK COMPANY", "tradeNam": "ANGU MARK", "sts": "Active", "ctb": "Partnership", "rgdt": "01/07/2017"}}
 
 def page(body):
     return f"<!doctype html><html><body>{body}</body></html>".encode()
@@ -42,9 +47,28 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        p = self.path.split("?")[0]
+        n = int(self.headers.get("Content-Length", 0))
+        body = json.loads(self.rfile.read(n) or b"{}")
+        if p == "/services/api/search/taxpayerDetails":
+            STATS["search"] += 1
+            sid = [c.strip() for c in (self.headers.get("Cookie") or "").split(";") if c.strip().startswith("sid=")]
+            ok = bool(sid) and sid[0][4:] in COOKIES and body.get("captcha") == "AB12C"
+            self.send(json.dumps(TAXPAYERS.get(body.get("gstin"), {"message": "No taxpayer found"}) if ok else {"message": "Invalid Captcha"}).encode(), "application/json")
+        else:
+            self.send_response(404)
+            self.end_headers()
+
     def do_GET(self):
         p = self.path.split("?")[0]
-        if p == "/services/login":
+        if p == "/services/captcha":
+            STATS["captcha"] += 1
+            sid = secrets.token_hex(6); COOKIES.add(sid)
+            self.send(PNG, "image/png", {"Set-Cookie": f"sid={sid}; Path=/"})
+        elif p == "/stats":
+            self.send(json.dumps(STATS).encode(), "application/json")
+        elif p == "/services/login":
             self.send(LOGIN)
         elif p == "/captcha.svg":
             self.send(CAPTCHA.encode(), "image/svg+xml")

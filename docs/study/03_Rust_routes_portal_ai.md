@@ -1069,7 +1069,7 @@ POST learner/age  ──► suspend stale rules
             let c = app.c()?;
             let mut n = 0;
             for id in ids(&b) {
-                let row: Option<(String, i64, String, String, String)> = c.query_row("SELECT narr, debit, ledger, vtype, basis FROM bank WHERE id=?1 AND (basis LIKE 'AI%' OR basis LIKE 'Similar%')", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional().map_err(es)?;
+                let row: Option<(String, i64, String, String, String)> = c.query_row("SELECT narr, debit, ledger, vtype, basis FROM bank WHERE id=?1 AND (basis LIKE 'AI%' OR basis LIKE 'Similar%' OR basis LIKE 'Firm%')", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional().map_err(es)?;
                 if let Some((narr, debit, led, vt, basis)) = row {
                     c.execute("INSERT INTO correction(ts,actor,bank_id,key,from_ledger,to_ledger,vtype,direction,from_basis) VALUES(?1,?2,?3,?4,?5,?5,?6,?7,?8)", params![db::now(), app.actor, id, crate::classify::memory_key(&narr), led, vt, if debit > 0 { "Dr" } else { "Cr" }, basis]).map_err(es)?;
                     c.execute("UPDATE bank SET basis='User' WHERE id=?1", [id]).map_err(es)?;
@@ -1081,6 +1081,8 @@ POST learner/age  ──► suspend stale rules
         }
         ("POST", "/api/learner/age") => ok(json!({"suspended": bankx::age_rules(app.c()?, &app.actor)?})),
 ```
+
+> Beta 1.5: confirming a suggestion now accepts Firm rows too.
 
 **How it works, part by part:**
 1. `for id in ids(&b) {` — `ids` reads a JSON list of numbers into a `Vec<i64>`.
@@ -2281,11 +2283,16 @@ portal_switch.json ──► read ──► Office (missing or bad → all defau
 save_office ──► pretty JSON ──► file
 ```
 
-**Code (verbatim, lines 66–85 of portal.rs):**
+**Code (verbatim, lines 66–84 of portal.rs):**
 ```rust
 #[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default)]
 pub struct Office {
     pub enabled: bool,
+    /// Public Search Taxpayer (no login, operator types each captcha). Separate switch, OFF by default.
+    pub public_search: bool,
+    pub public_by: String,
+    pub public_at: String,
     pub reference: String,
     pub on_by: String,
     pub on_at: String,
@@ -2297,13 +2304,9 @@ pub struct Office {
 fn office_path(dir: &Path) -> PathBuf {
     dir.join("portal_switch.json")
 }
-pub fn office(dir: &Path) -> Office {
-    std::fs::read_to_string(office_path(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-}
-fn save_office(dir: &Path, o: &Office) -> Result<(), String> {
-    std::fs::write(office_path(dir), serde_json::to_string_pretty(o).map_err(es)?).map_err(es)
-}
 ```
+
+> Beta 1.5: the office record has a new switch, `public_search`, off by default. It has its own `public_by` and `public_at` fields.
 
 **How it works, part by part:**
 1. `#[derive(Serialize, Deserialize, Default, Clone)]` — `derive` asks the compiler to write standard code: to/from JSON, a default value (empty text, `false`), and copying.
@@ -2329,7 +2332,7 @@ refusal(route):
   manual ──► allowed (None)
 ```
 
-**Code (verbatim, lines 87–114 of portal.rs):**
+**Code (verbatim, lines 92–119 of portal.rs):**
 ```rust
 pub fn route_of(app: &App) -> String {
     let r = app.meta("data_route");
@@ -2385,7 +2388,7 @@ office + notice + terms + routes + session view
 JSON for S1
 ```
 
-**Code (verbatim, lines 116–138 of portal.rs):**
+**Code (verbatim, lines 121–143 of portal.rs):**
 ```rust
 fn route_state(app: &App) -> Value {
     let o = office(&app.dir);
@@ -2438,7 +2441,7 @@ wait_answer ──► loop every 250 ms: stopped? ──► Err  | answer presen
               ──► 5 minutes pass ──► Err
 ```
 
-**Code (verbatim, lines 142–192 of portal.rs):**
+**Code (verbatim, lines 147–197 of portal.rs):**
 ```rust
 #[derive(Default)]
 struct St {
@@ -2516,7 +2519,7 @@ running() ──► the job, unless its state is done/failed/blocked/stopped
 session_view() ──► idle, or state/message/captcha/asks/log/files
 ```
 
-**Code (verbatim, lines 194–208 of portal.rs):**
+**Code (verbatim, lines 199–213 of portal.rs):**
 ```rust
 static JOB: Mutex<Option<Arc<Job>>> = Mutex::new(None);
 
@@ -2553,19 +2556,21 @@ fn session_view() -> Value {
 client_root\portal_inbox\<client> ──► list files ──► keep .json and .zip ──► sort
 ```
 
-**Code (verbatim, lines 212–221 of portal.rs):**
+**Code (verbatim, lines 220–229 of portal.rs):**
 ```rust
 fn inbox(app: &App) -> PathBuf {
     app.client_root().join("portal_inbox").join(app.file.trim_end_matches(".vfw"))
 }
 fn inbox_files(app: &App) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(inbox(app))
-        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().map(|x| x == "json" || x == "zip").unwrap_or(false)).collect())
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && !p.file_name().map(|n| n.to_string_lossy().starts_with("gstin_names_")).unwrap_or(false) && p.extension().map(|x| x == "json" || x == "zip").unwrap_or(false)).collect())
         .unwrap_or_default();
     v.sort();
     v
 }
 ```
+
+> Beta 1.5: files named `gstin_names_*.json` are not treated as returns. `gstin::collect` reads them.
 
 **How it works, part by part:**
 1. `app.client_root().join("portal_inbox").join(app.file.trim_end_matches(".vfw"))` — The inbox is under the client's data folder (which the user can choose), one folder per workspace.
@@ -2591,11 +2596,12 @@ crate::import(app, {name}, bytes)
 move source file to imported\ ──► list of results
 ```
 
-**Code (verbatim, lines 223–264 of portal.rs):**
+**Code (verbatim, lines 231–273 of portal.rs):**
 ```rust
 /// Import every file waiting in the portal inbox through the normal import path; record the source.
 fn collect(app: &mut App) -> Result<Value, String> {
     app.c()?;
+    let names = crate::gstin::collect(app)?;
     let done = inbox(app).join("imported");
     std::fs::create_dir_all(&done).map_err(es)?;
     let mut out = vec![];
@@ -2633,9 +2639,11 @@ fn collect(app: &mut App) -> Result<Value, String> {
         }
         std::fs::rename(&p, done.join(&fname)).ok();
     }
-    Ok(json!({"imported": out}))
+    Ok(json!({"imported": out, "gstin_names": names}))
 }
 ```
+
+> Beta 1.5: collect also reads the GSTIN name files and returns their result as `gstin_names`.
 
 **How it works, part by part:**
 1. `let mut parts: Vec<(String, Vec<u8>)> = vec![];` — A list of (file name, file bytes) pairs. `vec![]` makes an empty list.
@@ -2664,7 +2672,7 @@ POST route/office:
   off ──► enabled = false, off_by, off_at ──► save ──► audit (reference kept)
 ```
 
-**Code (verbatim, lines 268–297 of portal.rs):**
+**Code (verbatim, lines 277–306 of portal.rs):**
 ```rust
 pub fn route(app: &mut App, method: &str, path: &str, body: &[u8]) -> Result<Out, String> {
     let b: Value = if body.is_empty() { json!({}) } else { serde_json::from_slice(body).map_err(|e| format!("Bad request body: {e}"))? };
@@ -2722,7 +2730,7 @@ POST portal/stop ──► job.stop = true
 POST portal/collect ──► collect()
 ```
 
-**Code (verbatim, lines 298–342 of portal.rs):**
+**Code (verbatim, lines 316–360 of portal.rs):**
 ```rust
         ("POST", "/api/route/client") => {
             let r = s(&b, "route");
@@ -2790,7 +2798,7 @@ POST portal/collect ──► collect()
 RECIPE text ──► JSON ──► for each key in portal_recipe.json: replace
 ```
 
-**Code (verbatim, lines 344–352 of portal.rs):**
+**Code (verbatim, lines 362–370 of portal.rs):**
 ```rust
 fn recipe(dir: &Path) -> Value {
     let mut r: Value = serde_json::from_str(RECIPE).expect("built-in recipe");
@@ -2826,7 +2834,7 @@ else: user + password given? ──► months and returns chosen? ──► reme
 make inbox folder ──► new Job ──► state "starting" ──► audit
 ```
 
-**Code (verbatim, lines 354–390 of portal.rs):**
+**Code (verbatim, lines 372–408 of portal.rs):**
 ```rust
 fn start(app: &mut App, b: &Value) -> Result<Out, String> {
     app.c()?;
@@ -2844,6 +2852,9 @@ fn start(app: &mut App, b: &Value) -> Result<Out, String> {
         return Err("A portal session is already open. Finish or stop it first.".into());
     }
     let check = s(b, "mode") == "check";
+    let mut gstins: Vec<String> = b.get("gstins").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|g| g.trim().to_uppercase())).collect()).unwrap_or_default();
+    gstins.retain(|g| crate::gstin::check(g).is_ok());
+    gstins.truncate(200);
     let user = s(b, "user").trim().to_string();
     let pass = s(b, "password");
     let mut months: Vec<String> = b.get("months").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
@@ -2854,7 +2865,7 @@ fn start(app: &mut App, b: &Value) -> Result<Out, String> {
         if user.is_empty() || pass.is_empty() {
             return Err("Give the client's portal user name and password. The password is used for this session only and is not stored.".into());
         }
-        if months.is_empty() || rets.is_empty() {
+        if gstins.is_empty() && (months.is_empty() || rets.is_empty()) {
             return Err("Choose at least one month and one return".into());
         }
         db::meta_set(app.c()?, "portal_user", &user).map_err(es)?;
@@ -2862,10 +2873,9 @@ fn start(app: &mut App, b: &Value) -> Result<Out, String> {
     let dl = inbox(app);
     std::fs::create_dir_all(&dl).map_err(es)?;
     let job = Arc::new(Job { st: Mutex::new(St { client: app.meta("client_name"), started: db::now(), ..Default::default() }), answer: Mutex::new(None), stop: AtomicBool::new(false) });
-    job.set("starting", "Opening the browser");
-    *JOB.lock().unwrap() = Some(job.clone());
-    app.audit("portal.session", &if check { "check portal access (sign-in page only)".to_string() } else { format!("returns {} months {} user {user}", rets.join(","), months.join(",")) })?;
 ```
+
+> Beta 1.5: a session can be asked for GSTIN names alone. The list is checked offline and cut to 200.
 
 **How it works, part by part:**
 1. `let o = office(&app.dir); if !o.blocked_until.is_empty() && o.blocked_until > db::now()` — Date-time text in `YYYY-MM-DD HH:MM:SS` form compares correctly as text.
@@ -2892,12 +2902,12 @@ r: Ok ──► "done"   Blocked ──► save blocked_until (+45 min) ──�
 HTTP reply returns at once ──► screen polls /api/portal/session
 ```
 
-**Code (verbatim, lines 391–418 of portal.rs):**
+**Code (verbatim, lines 412–439 of portal.rs):**
 ```rust
     let rc = recipe(&app.dir);
     let dir = app.dir.clone();
     std::thread::spawn(move || {
-        let task = Task { rc, dl, user, pass, months, rets, check };
+        let task = Task { rc, dl, user, pass, months, rets, check, gstins };
         let mut drv: Option<Cdp> = None;
         let r = task.run(&job, &mut drv);
         if let Some(d) = drv.as_mut() {
@@ -2924,6 +2934,8 @@ HTTP reply returns at once ──► screen polls /api/portal/session
 }
 ```
 
+> Beta 1.5: the task now carries the `gstins` list.
+
 **How it works, part by part:**
 1. `std::thread::spawn(move || { ... });` — `move` gives the new thread ownership of the variables it uses. The HTTP request does not wait for it.
 2. `let task = Task { rc, dl, user, pass, months, rets, check };` — Fills a struct using variables that have the same names as the fields (shorthand).
@@ -2946,7 +2958,7 @@ Task {recipe, download folder, user, pass, months, returns, check}
 fy_of("2026-04") ──► ("2026-27", quarter 1, "April")
 ```
 
-**Code (verbatim, lines 422–462 of portal.rs):**
+**Code (verbatim, lines 443–484 of portal.rs):**
 ```rust
 enum Fail {
     Blocked(String),
@@ -2967,6 +2979,7 @@ struct Task {
     months: Vec<String>,
     rets: Vec<String>,
     check: bool,
+    gstins: Vec<String>,
 }
 
 fn list(v: &Value) -> Vec<String> {
@@ -2991,6 +3004,8 @@ fn fy_of(m: &str) -> (String, u32, String) {
 }
 ```
 
+> Beta 1.5: the task struct has a new field, `gstins`.
+
 **How it works, part by part:**
 1. `enum Fail { Blocked(String), Stopped, Other(String) }` — An `enum` is a type with a fixed set of kinds; each kind may carry data.
 2. `impl From<String> for Fail { fn from(s: String) -> Self { Fail::Other(s) } }` — Lets `?` turn a plain `String` error into `Fail::Other` automatically.
@@ -3013,7 +3028,7 @@ guard: stopped? ──► Err(Stopped)
        else ok
 ```
 
-**Code (verbatim, lines 464–483 of portal.rs):**
+**Code (verbatim, lines 486–505 of portal.rs):**
 ```rust
 impl Task {
     fn base(&self) -> String {
@@ -3058,7 +3073,7 @@ for each return, for each month: guard ──► fetch ──► file / later / 
 message: files downloaded, and which returns are "still preparing" 
 ```
 
-**Code (verbatim, lines 485–522 of portal.rs):**
+**Code (verbatim, lines 507–548 of portal.rs):**
 ```rust
     fn run(&self, job: &Job, slot: &mut Option<Cdp>) -> Result<String, Fail> {
         let d = slot.insert(Cdp::launch(&self.rc, &self.dl)?);
@@ -3074,6 +3089,7 @@ message: files downloaded, and which returns are "still preparing"
             d.click(&[sel]).ok();
         }
         let pace = Duration::from_secs(self.rc.get("pace_seconds").and_then(|x| x.as_u64()).unwrap_or(3));
+        let names = self.search_names(job, d, pace)?;
         let (mut got, mut later) = (0, vec![]);
         for r in &self.rets {
             for m in &self.months {
@@ -3093,12 +3109,17 @@ message: files downloaded, and which returns are "still preparing"
             }
         }
         let mut msg = format!("{got} file(s) downloaded to the portal inbox. Import them with 'Import downloaded files'.");
+        if !self.gstins.is_empty() {
+            msg += &format!(" {names} of {} GSTIN name(s) found; S1 reads them in with 'Read names from the session'.", self.gstins.len());
+        }
         if !later.is_empty() {
             msg += &format!(" The portal is still preparing: {}. Run the session again in about 20 minutes to collect them.", later.join(", "));
         }
         Ok(msg)
     }
 ```
+
+> Beta 1.5: after the downloads, the session calls `search_names` and reports how many names it found.
 
 **How it works, part by part:**
 1. `let d = slot.insert(Cdp::launch(&self.rc, &self.dl)?);` — `insert` stores the browser in the caller's slot and hands back a reference, so the caller can close it even if `run` fails.
@@ -3126,7 +3147,7 @@ attempt 1..3:
 after 3 attempts ──► error
 ```
 
-**Code (verbatim, lines 524–567 of portal.rs):**
+**Code (verbatim, lines 577–620 of portal.rs):**
 ```rust
     fn sign_in(&self, job: &Job, d: &mut Cdp) -> Result<(), Fail> {
         for attempt in 1..=TRIES {
@@ -3201,7 +3222,7 @@ click link ──► wait up to 60 s for a new file (not .crdownload/.tmp)
    │ arrived ──► Some(name)   │ not yet ──► None (portal still preparing)
 ```
 
-**Code (verbatim, lines 569–617 of portal.rs):**
+**Code (verbatim, lines 622–670 of portal.rs):**
 ```rust
     /// One return for one month. Some(file) when a file arrived, None when the portal prepares it later.
     fn fetch(&self, job: &Job, d: &mut Cdp, ret: &str, month: &str) -> Result<Option<String>, Fail> {
@@ -3277,7 +3298,7 @@ TILE_JS(names, not) ──► smallest block naming the return and holding a but
 FIND_JS(selectors) ──► first visible element matching CSS, xpath= or text= ──► mark data-vf-hit
 ```
 
-**Code (verbatim, lines 620–657 of portal.rs):**
+**Code (verbatim, lines 673–710 of portal.rs):**
 ```rust
 fn files_in(p: &Path) -> Vec<String> {
     std::fs::read_dir(p).map(|rd| rd.flatten().filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default()
@@ -3341,7 +3362,7 @@ browser_exe: env VF_BROWSER ──► recipe "browser" ──► Windows: Progra
              or Linux paths ──► first that is a file ──► else error
 ```
 
-**Code (verbatim, lines 661–687 of portal.rs):**
+**Code (verbatim, lines 714–740 of portal.rs):**
 ```rust
 struct Cdp {
     ws: tungstenite::WebSocket<TcpStream>,
@@ -3394,7 +3415,7 @@ command: --remote-debugging-port=0 --user-data-dir=<profile> ... about:blank
 spawn ──► wait ≤30 s for DevToolsActivePort file ──► read port number
 ```
 
-**Code (verbatim, lines 689–713 of portal.rs):**
+**Code (verbatim, lines 742–766 of portal.rs):**
 ```rust
 impl Cdp {
     fn launch(rc: &Value, dl: &Path) -> Result<Cdp, String> {
@@ -3446,7 +3467,7 @@ TCP connect ──► read timeout 60 s ──► WebSocket handshake
 Page.enable ──► Browser.setDownloadBehavior (or Page.setDownloadBehavior) to the portal inbox
 ```
 
-**Code (verbatim, lines 714–740 of portal.rs):**
+**Code (verbatim, lines 767–793 of portal.rs):**
 ```rust
         let mut ws_url = String::new();
         let t = Instant::now();
@@ -3500,7 +3521,7 @@ eval: Runtime.evaluate (returnByValue, awaitPromise) ──► exceptionDetails?
 eval_str: value as text (null → "")
 ```
 
-**Code (verbatim, lines 742–781 of portal.rs):**
+**Code (verbatim, lines 795–834 of portal.rs):**
 ```rust
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
         self.id += 1;
@@ -3566,7 +3587,7 @@ find: run FIND_JS with selector list ──► true? ──► "[data-vf-hit]"
 wait_for: loop find every 400 ms until found or secs pass
 ```
 
-**Code (verbatim, lines 783–813 of portal.rs):**
+**Code (verbatim, lines 836–866 of portal.rs):**
 ```rust
     fn nav(&mut self, url: &str) -> Result<(), String> {
         self.call("Page.navigate", json!({"url": url}))?;
@@ -3624,7 +3645,7 @@ select: find <select> ──► option whose text/value matches ──► set + 
 shot: element rectangle ──► Page.captureScreenshot clip ──► base64 PNG
 ```
 
-**Code (verbatim, lines 814–857 of portal.rs):**
+**Code (verbatim, lines 867–910 of portal.rs):**
 ```rust
     fn click(&mut self, sels: &[String]) -> Result<(), String> {
         let h = self.find(sels).ok_or_else(|| format!("Could not find {} on the page", sels.first().cloned().unwrap_or_default()))?;
@@ -3693,7 +3714,7 @@ shot: element rectangle ──► Page.captureScreenshot clip ──► base64 P
 Browser.close ──► wait ≤5 s for the process to exit ──► kill if needed ──► wait ──► delete profile folder
 ```
 
-**Code (verbatim, lines 859–874 of portal.rs):**
+**Code (verbatim, lines 912–927 of portal.rs):**
 ```rust
 impl Drop for Cdp {
     fn drop(&mut self) {
@@ -3730,7 +3751,7 @@ impl Drop for Cdp {
 cargo test ──► fy_of for April / December / March ──► recipe JSON has captcha selectors and GSTR2B tile
 ```
 
-**Code (verbatim, lines 876–891 of portal.rs):**
+**Code (verbatim, lines 929–944 of portal.rs):**
 ```rust
 #[cfg(test)]
 mod tests {
@@ -4116,7 +4137,7 @@ party names in this workspace (≥4 chars), longest first ──► [PARTY-n]
 ──► {masked, counts}
 ```
 
-**Code (verbatim, lines 1534–1577 of prototype/src/main.rs):**
+**Code (verbatim, lines 1553–1596 of prototype/src/main.rs):**
 ```rust
 fn redact(c: &Connection, text: &str) -> Value {
     let mut out = text.to_string();

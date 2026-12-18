@@ -1,6 +1,6 @@
 # Study 0 · The VoucherFlow codebase library: index and study plan
 
-Status: 17-12-2026, code at version 0.5.0 beta 1 (commit `ffae14e` and later). This set is for learning the code well enough to change it. It is not user help: user help is H1 in the app and `docs/VoucherFlow_Guide.html`.
+Status: 18-12-2026, code at version 0.5.0 beta 1.5 (commit `ffae14e` and later). This set is for learning the code well enough to change it. It is not user help: user help is H1 in the app and `docs/VoucherFlow_Guide.html`.
 
 ## 1. What is in the library
 
@@ -11,8 +11,9 @@ Status: 17-12-2026, code at version 0.5.0 beta 1 (commit `ffae14e` and later). T
 | 3 | [03_Rust_routes_portal_ai.md](03_Rust_routes_portal_ai.md) | Rust | 0.3–0.5 routes; the switchable GST portal session; masked AI; Zoho Books API; Windows Credential Manager |
 | 4 | [04_Rust_learning_masters_mapping.md](04_Rust_learning_masters_mapping.md) | Rust | Learning loop; global rules; statement profiles; ledger suggestions and the chart library; rate-wise map; masters before entries; splits and bank flags |
 | 5 | [05_Frontend_HTML_JS.md](05_Frontend_HTML_JS.md) | HTML, CSS, JavaScript | JavaScript primer; the one-page UI; the grid and its filter; every screen; the Ctrl+K / Ctrl+F bar; help topics |
-| 6 | [06_Python_tests_tools.md](06_Python_tests_tools.md) | Python (and the Playwright walk in JavaScript) | Python primer; the 137-check API test; stand-in Tally, Zoho and portal servers; build tools; CI |
+| 6 | [06_Python_tests_tools.md](06_Python_tests_tools.md) | Python (and the Playwright walk in JavaScript) | Python primer; the API test; stand-in Tally, Zoho and portal servers; build tools; CI |
 | 7 | [07_How_it_fits_together.md](07_How_it_fits_together.md) | All | How the parts work together (three end-to-end traces); start-up and security; build and release; every dependency; where Rust and Python each excel and why both are used |
+| 8 | [08_Beta_1_5_agents.md](08_Beta_1_5_agents.md) | Rust | Beta 1.5: the orchestrator and the agents of chain C1; agent trust; the Audit agent; GSTIN names and the public search; DPDP client erasure; cross-client learning in the firm store |
 
 `_SPEC.md` is the format every part follows. `verify_study.py` checks that every "verbatim" code box still equals the code.
 
@@ -51,7 +52,7 @@ From `prototype/`:
 ```bash
 cargo test --release                  # 53 unit, property and golden tests
 cargo clippy --release -- -D warnings # style and bug lints; must print nothing
-cargo build --release && python3 tests/api_test.py   # 137 end-to-end checks
+cargo build --release && python3 tests/api_test.py   # 153 end-to-end checks
 python3 ../docs/study/verify_study.py # the study set still matches the code
 ```
 

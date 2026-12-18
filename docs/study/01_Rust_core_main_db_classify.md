@@ -242,7 +242,7 @@ CREATE VIEW IF NOT EXISTS bank_lines AS
  ALTER TABLE t ADD COLUMN col type ──► already there? the error is ignored, move on
 ```
 
-**Code (verbatim, lines 79–102 of prototype/src/db.rs):**
+**Code (verbatim, lines 88–111 of prototype/src/db.rs):**
 
 ```rust
 const ADDED: &[(&str, &str, &str)] = &[
@@ -295,7 +295,7 @@ const ADDED: &[(&str, &str, &str)] = &[
  later: key() ──► the stored key, or "" when none
 ```
 
-**Code (verbatim, lines 108–122 of prototype/src/db.rs):**
+**Code (verbatim, lines 117–131 of prototype/src/db.rs):**
 
 ```rust
 static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -341,7 +341,7 @@ pub fn key() -> String {
           PRAGMA key ──► read sqlite_master ──► fails? wrong key ──► Err
 ```
 
-**Code (verbatim, lines 124–141 of prototype/src/db.rs):**
+**Code (verbatim, lines 133–150 of prototype/src/db.rs):**
 
 ```rust
 /// True when the file is an unencrypted SQLite database (workspaces made before 0.4).
@@ -389,7 +389,7 @@ fn apply_key(c: &Connection, k: &str) -> rusqlite::Result<()> {
         ATTACH new file AS vfexp KEY ... ──► sqlcipher_export('vfexp') ──► DETACH ──► result
 ```
 
-**Code (verbatim, lines 143–159 of prototype/src/db.rs):**
+**Code (verbatim, lines 152–168 of prototype/src/db.rs):**
 
 ```rust
 /// Open a workspace file with a given key ("" for a plain SQLite file).
@@ -438,7 +438,7 @@ pub fn export_to(c: &Connection, dest: &std::path::Path, k: &str) -> rusqlite::R
                          rename tmp over the original
 ```
 
-**Code (verbatim, lines 161–180 of prototype/src/db.rs):**
+**Code (verbatim, lines 170–189 of prototype/src/db.rs):**
 
 ```rust
 /// Encrypt a plain workspace in place with the machine key. The plain copy is removed after the
@@ -490,7 +490,7 @@ pub fn encrypt_in_place(path: &std::path::Path) -> rusqlite::Result<()> {
         give rule codes U0001… to rules without one ──► Ok(connection)
 ```
 
-**Code (verbatim, lines 182–204 of prototype/src/db.rs):**
+**Code (verbatim, lines 191–213 of prototype/src/db.rs):**
 
 ```rust
 /// Open read-only with the machine key, for the client list.
@@ -549,7 +549,7 @@ pub fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {
  INSERT row with prev_hash and hash
 ```
 
-**Code (verbatim, lines 206–226 of prototype/src/db.rs):**
+**Code (verbatim, lines 215–235 of prototype/src/db.rs):**
 
 ```rust
 pub fn now() -> String {
@@ -605,7 +605,7 @@ pub fn audit(c: &Connection, actor: &str, action: &str, detail: &str) -> rusqlit
  end ──► (true, n, None)
 ```
 
-**Code (verbatim, lines 228–245 of prototype/src/db.rs):**
+**Code (verbatim, lines 237–254 of prototype/src/db.rs):**
 
 ```rust
 pub fn verify_chain(c: &Connection) -> rusqlite::Result<(bool, i64, Option<i64>)> {
@@ -649,7 +649,7 @@ pub fn verify_chain(c: &Connection) -> rusqlite::Result<(bool, i64, Option<i64>)
  meta_set(key, value) ──► INSERT ... ON CONFLICT(key) DO UPDATE ──► Ok
 ```
 
-**Code (verbatim, lines 247–254 of prototype/src/db.rs):**
+**Code (verbatim, lines 256–263 of prototype/src/db.rs):**
 
 ```rust
 pub fn meta_get(c: &Connection, k: &str) -> String {
@@ -682,7 +682,7 @@ pub fn meta_set(c: &Connection, k: &str, v: &str) -> rusqlite::Result<()> {
                                             else store the default
 ```
 
-**Code (verbatim, lines 256–299 of prototype/src/db.rs):**
+**Code (verbatim, lines 265–308 of prototype/src/db.rs):**
 
 ```rust
 pub const META_DEFAULTS: &[(&str, &str)] = &[
@@ -1175,7 +1175,7 @@ mod tests {
  struct App  (one value for the whole run)      enum Out  (what a route returns)
 ```
 
-**Code (verbatim, lines 1–52 of prototype/src/main.rs):**
+**Code (verbatim, lines 1–50 of prototype/src/main.rs):**
 
 ```rust
 // Release builds on Windows open no console window: the Tauri window is the app.
@@ -1186,6 +1186,9 @@ mod tests {
 
 mod ai;
 mod bankx;
+mod chain;
+mod erase;
+mod gstin;
 mod classify;
 mod coa;
 mod coa_data;
@@ -1225,12 +1228,9 @@ struct App {
     file: String,
     actor: String,
 }
-
-enum Out {
-    J(Value),
-    File(&'static str, String, Vec<u8>),
-}
 ```
+
+> Beta 1.5: three new modules, `chain`, `erase` and `gstin`, are declared here. Their code is in Part 8.
 
 **How it works, part by part:**
 1. `#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]` — a file-wide attribute (`#!`). On a Windows release build it marks the program as a window program, so no black console window opens.
@@ -1259,7 +1259,7 @@ enum Out {
     ──► Vec of objects (or an error text)
 ```
 
-**Code (verbatim, lines 54–78 of prototype/src/main.rs):**
+**Code (verbatim, lines 57–81 of prototype/src/main.rs):**
 
 ```rust
 fn es<E: std::fmt::Display>(e: E) -> String {
@@ -1313,7 +1313,7 @@ fn qj(c: &Connection, sql: &str, p: &[&dyn rusqlite::ToSql]) -> Result<Vec<Value
    missing or wrong type ──► "" / 0 / empty list
 ```
 
-**Code (verbatim, lines 80–92 of prototype/src/main.rs):**
+**Code (verbatim, lines 83–95 of prototype/src/main.rs):**
 
 ```rust
 fn s(v: &Value, k: &str) -> String {
@@ -1352,7 +1352,7 @@ fn ids(v: &Value) -> Vec<i64> {
  slug("Mannar & Co.") ──► "mannar_co"   (a–z, 0–9, single underscores, 48 chars at most, "client" if empty)
 ```
 
-**Code (verbatim, lines 94–126 of prototype/src/main.rs):**
+**Code (verbatim, lines 97–129 of prototype/src/main.rs):**
 
 ```rust
 fn money(p: Paise) -> String {
@@ -1416,7 +1416,7 @@ fn slug(name: &str) -> String {
  client_root() ──► own folder, or the data folder    outbox() ──► <root>/outbox/<client>/ (created)
 ```
 
-**Code (verbatim, lines 128–158 of prototype/src/main.rs):**
+**Code (verbatim, lines 131–161 of prototype/src/main.rs):**
 
 ```rust
 impl App {
@@ -1479,7 +1479,7 @@ impl App {
  company() ──► tally_company, or client_name when empty
 ```
 
-**Code (verbatim, lines 160–192 of prototype/src/main.rs):**
+**Code (verbatim, lines 163–195 of prototype/src/main.rs):**
 
 ```rust
     fn open(&mut self, file: &str) -> Result<(), String> {
@@ -1551,7 +1551,7 @@ impl App {
  read the two default ledger names ──► continue (parts 2–5)
 ```
 
-**Code (verbatim, lines 194–225 of prototype/src/main.rs):**
+**Code (verbatim, lines 197–228 of prototype/src/main.rs):**
 
 ```rust
 // ------------------------------------------------------------------ import
@@ -1621,7 +1621,7 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
  notes about missing party names ──► audit "import" ──► reply {batch, kind, rows, skipped, notes}
 ```
 
-**Code (verbatim, lines 226–276 of prototype/src/main.rs):**
+**Code (verbatim, lines 229–284 of prototype/src/main.rs):**
 
 ```rust
     if lower.ends_with(".json") {
@@ -1650,6 +1650,11 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         for mut d in docs {
             if d.party.is_empty() && !d.gstin.is_empty() {
                 d.party = c.query_row("SELECT party FROM doc WHERE gstin=?1 AND party<>'' ORDER BY id DESC LIMIT 1", [&d.gstin], |r| r.get(0)).optional().map_err(es)?.unwrap_or_default();
+                if d.party.is_empty() {
+                    if let Some(rec) = gstin::cached(&d.gstin) {
+                        d.party = gstin::party_name(c, &rec);
+                    }
+                }
                 if d.party.is_empty() && matches!(d.sec.as_str(), "b2b" | "cdnr" | "") {
                     need_party += 1;
                 }
@@ -1676,6 +1681,8 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         return Ok(json!({"batch": bid, "kind": kind, "rows": c.query_row("SELECT rows_read FROM import_batch WHERE id=?1",[bid],|r|r.get::<_,i64>(0)).map_err(es)?, "skipped": skipped, "notes": notes}));
     }
 ```
+
+> Beta 1.5: when a GSTR-1 document has no party name, the import takes the name from the firm name table (`gstin::cached`).
 
 **How it works, part by part:**
 1. `serde_json::from_slice(body).map_err(|e| format!("Not valid JSON: {e}"))?` — parse the bytes into a `Value`. The closure builds a readable message.
@@ -1715,7 +1722,7 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
  no preset ──► firm::learn_profile (remember this bank's layout when it read cleanly)
 ```
 
-**Code (verbatim, lines 278–331 of prototype/src/main.rs):**
+**Code (verbatim, lines 286–339 of prototype/src/main.rs):**
 
 ```rust
     let is_pdf = lower.ends_with(".pdf");
@@ -1805,7 +1812,7 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
  UPDATE batch notes ──► audit ──► reply
 ```
 
-**Code (verbatim, lines 332–365 of prototype/src/main.rs):**
+**Code (verbatim, lines 340–379 of prototype/src/main.rs):**
 
 ```rust
         c.execute("INSERT INTO import_batch(ts,actor,kind,account,file_name,sha256,rows_read,rows_skipped,check_result,notes,status) VALUES(?1,?2,'bank',?3,?4,?5,?6,?7,?8,?9,'ok')", params![db::now(), actor, account, name, sha, br.rows.len() as i64, skipped.len() as i64, if br.balance_breaks.is_empty() { "ok" } else { "breaks" }, notes.join("; ")]).map_err(es)?;
@@ -1840,9 +1847,17 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         }
         c.execute("UPDATE import_batch SET notes=?1 WHERE id=?2", params![notes.join("; "), bid]).map_err(es)?;
         app.audit("import", &format!("batch {bid} bank {account} {name} sha256 {sha} rows {}", br.rows.len()))?;
+        if chain::is_on(c, "C1") {
+            match chain::run(app, "C1", "import") {
+                Ok(r) => notes.push(format!("Chain C1 ran (run {}): {}", r["id"], s(&r, "summary"))),
+                Err(e) => notes.push(format!("Chain C1 did not run: {e}")),
+            }
+        }
         return Ok(json!({"batch": bid, "kind": "bank", "rows": br.rows.len(), "skipped": skipped, "notes": notes}));
     }
 ```
+
+> Beta 1.5: after a bank import, chain C1 runs if its switch is on. The import note says whether it ran.
 
 **How it works, part by part:**
 1. The `INSERT INTO import_batch(…)` stores the file, hash, row counts and the balance-check result; `bid` is the new batch id.
@@ -1876,7 +1891,7 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
  note about bad GSTINs ──► audit ──► reply {batch, kind, rows, skipped, notes}
 ```
 
-**Code (verbatim, lines 367–391 of prototype/src/main.rs):**
+**Code (verbatim, lines 381–405 of prototype/src/main.rs):**
 
 ```rust
     if kind != "sales" && kind != "purchase" {
@@ -1933,7 +1948,7 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
  last row has balance, closing not "entered", and this row is the latest ──► closing = last balance
 ```
 
-**Code (verbatim, lines 393–430 of prototype/src/main.rs):**
+**Code (verbatim, lines 407–444 of prototype/src/main.rs):**
 
 ```rust
 /// Opening balance anchors the first row of the first statement only: first balance - opening = first row's net movement.
@@ -2005,7 +2020,7 @@ fn anchor_balances(c: &Connection, account: &str, bid: i64, br: &parse::BankRead
  insert_doc ──► INSERT INTO doc (29 columns) with PAN taken from the GSTIN
 ```
 
-**Code (verbatim, lines 432–476 of prototype/src/main.rs):**
+**Code (verbatim, lines 446–490 of prototype/src/main.rs):**
 
 ```rust
 fn bank_accounts(c: &Connection) -> Result<Vec<Value>, String> {
@@ -2082,7 +2097,7 @@ fn insert_doc(c: &Connection, bid: i64, kind: &str, d: &parse::Doc) -> Result<()
  ──► (rules, memory, global, library_on)
 ```
 
-**Code (verbatim, lines 478–503 of prototype/src/main.rs):**
+**Code (verbatim, lines 492–517 of prototype/src/main.rs):**
 
 ```rust
 // ------------------------------------------------------------------ bank rules and learning
@@ -2139,7 +2154,7 @@ fn load_rules(c: &Connection) -> Result<Loaded, String> {
  ──► JSON { coverage, rules_only, full, per_rule, conflicted, proposals, corrections, library }
 ```
 
-**Code (verbatim, lines 505–537 of prototype/src/main.rs):**
+**Code (verbatim, lines 519–551 of prototype/src/main.rs):**
 
 ```rust
 /// Learner health: an offline eval of the bank classifier, run on this PC with no AI call.
@@ -2205,15 +2220,20 @@ fn learner_eval(c: &Connection) -> Result<Value, String> {
  split::apply_rules ──► n = rows changed
 ```
 
-**Code (verbatim, lines 539–556 of prototype/src/main.rs):**
+**Code (verbatim, lines 553–575 of prototype/src/main.rs):**
 
 ```rust
 pub(crate) fn reclassify(app: &App) -> Result<i64, String> {
+    reclassify_rows(app, false)
+}
+
+/// `keep_ai`: leave rows the AI agent answered as they are, so a chain run does not pay for the same answer twice.
+pub(crate) fn reclassify_rows(app: &App, keep_ai: bool) -> Result<i64, String> {
     let c = app.c()?;
     c.execute("UPDATE rule SET code='U'||printf('%04d',id) WHERE code IS NULL OR code=''", []).map_err(es)?;
     let (rules, memory, global, lib) = load_rules(c)?;
     let rows: Vec<(i64, String, i64)> = {
-        let mut st = c.prepare("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown','paired') AND basis NOT IN ('User','User split') AND basis NOT LIKE 'Split rule%'").map_err(es)?;
+        let mut st = c.prepare(&format!("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown','paired') AND basis NOT IN ('User','User split') AND basis NOT LIKE 'Split rule%'{}", if keep_ai { " AND basis NOT LIKE 'AI%'" } else { "" })).map_err(es)?;
         let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(es)?.collect::<Result<Vec<_>, _>>().map_err(es)?;
         v
     };
@@ -2227,6 +2247,8 @@ pub(crate) fn reclassify(app: &App) -> Result<i64, String> {
     Ok(n)
 }
 ```
+
+> Beta 1.5: `reclassify` now calls `reclassify_rows`. With `keep_ai` true, rows the AI agent answered are left as they are.
 
 **How it works, part by part:**
 1. `pub(crate) fn reclassify(app: &App)` — visible to the other files (`v3.rs`, `v5.rs`) but not outside the program.
@@ -2256,7 +2278,7 @@ pub(crate) fn reclassify(app: &App) -> Result<i64, String> {
      else                       ──► only refresh the support numbers
 ```
 
-**Code (verbatim, lines 558–594 of prototype/src/main.rs):**
+**Code (verbatim, lines 577–613 of prototype/src/main.rs):**
 
 ```rust
 /// Learner: three or more corrections of the same kind of narration to the same ledger, and at
@@ -2327,7 +2349,7 @@ fn learn(c: &Connection) -> Result<i64, String> {
  ──► audit proposal.<act> with support and overrides
 ```
 
-**Code (verbatim, lines 596–626 of prototype/src/main.rs):**
+**Code (verbatim, lines 615–645 of prototype/src/main.rs):**
 
 ```rust
 /// One decision on one proposal. accept = memory; rule = client rule; global = firm-wide rule (FlowStat F2:
@@ -2386,7 +2408,7 @@ fn decide_proposal(app: &App, id: i64, act: &str) -> Result<(), String> {
  proposals (open first, by support) ──► add "rows" and "suspense" from the counts
 ```
 
-**Code (verbatim, lines 628–646 of prototype/src/main.rs):**
+**Code (verbatim, lines 647–665 of prototype/src/main.rs):**
 
 ```rust
 /// Proposals with a live preview (FlowStat F5 tier 1): rows the key would cover, and how many are in Suspense now.
@@ -2436,13 +2458,13 @@ fn proposal_preview(c: &Connection) -> Result<Vec<Value>, String> {
      coa::keyword_ledger(narration) ──► origin "library"                    INSERT proposal (open)
 ```
 
-**Code (verbatim, lines 648–688 of prototype/src/main.rs):**
+**Code (verbatim, lines 667–707 of prototype/src/main.rs):**
 
 ```rust
 /// Bulk proposals from Suspense (FlowStat F5 tiers 2 and 3): each Suspense group (same counterparty key and
 /// side) gets one proposal, from the nearest row a person or rule already classified (token overlap 50% or
 /// more), else from the chart-of-accounts library keywords. A person approves them, one by one or in bulk.
-fn mine_proposals(c: &Connection) -> Result<i64, String> {
+pub(crate) fn mine_proposals(c: &Connection) -> Result<i64, String> {
     let known: Vec<(std::collections::HashSet<String>, bool, String, String, i64)> = qj(c, "SELECT id, narr, debit, ledger, vtype FROM bank WHERE ledger<>'Suspense' AND ledger<>'(Split)' AND (basis='User' OR basis LIKE 'Rule%' OR basis LIKE 'Memory%' OR basis LIKE 'Global%')", &[])?
         .iter()
         .map(|r| (bankx::tokens(&s(r, "narr")), i(r, "debit") > 0, s(r, "ledger"), s(r, "vtype"), i(r, "id")))
@@ -2482,6 +2504,8 @@ fn mine_proposals(c: &Connection) -> Result<i64, String> {
 }
 ```
 
+> Beta 1.5: `mine_proposals` is now `pub(crate)`, so the Learner step of the chain can call it.
+
 **How it works, part by part:**
 1. `std::collections::HashSet<String>` — a set of words. `bankx::tokens` turns a narration into such a set; `bankx::jaccard(a, b)` returns the overlap, shared words divided by all distinct words, as a number from 0 to 1.
 2. `let mut groups: Vec<(String, bool, Vec<String>)> = vec![];` — a list of (key, is-debit, narrations). A plain `Vec` with `iter_mut().find(…)` is used instead of a map because the group count is small.
@@ -2511,7 +2535,7 @@ fn mine_proposals(c: &Connection) -> Result<i64, String> {
    learn() ──► new proposals ──► audit ──► (rows changed, proposals)
 ```
 
-**Code (verbatim, lines 690–727 of prototype/src/main.rs):**
+**Code (verbatim, lines 709–746 of prototype/src/main.rs):**
 
 ```rust
 /// Live preview of a rule (FlowStat F5 tier 1): rows it would hit, and how many sit in another ledger now.
@@ -2578,7 +2602,7 @@ pub(crate) fn bank_set(app: &App, list: &[i64], ledger: &str, vtype: &str) -> Re
  meta "tally_ledgers" = JSON {"ts":…, "names":[…]} ──► upper-case names ──► Vec<String> (empty if absent)
 ```
 
-**Code (verbatim, lines 729–745 of prototype/src/main.rs):**
+**Code (verbatim, lines 748–764 of prototype/src/main.rs):**
 
 ```rust
 // ------------------------------------------------------------------ posting
@@ -2620,7 +2644,7 @@ fn ledger_cache(c: &Connection) -> Vec<String> {
      idempotency key = SHA-256(company | kind | type | party/GSTIN | number | date | total)
 ```
 
-**Code (verbatim, lines 747–782 of prototype/src/main.rs):**
+**Code (verbatim, lines 766–801 of prototype/src/main.rs):**
 
 ```rust
 fn build(app: &App, table: &str, id: i64) -> Result<Built, String> {
@@ -2687,7 +2711,7 @@ fn build(app: &App, table: &str, id: i64) -> Result<Built, String> {
  any error ──► voucher dropped (v = None)
 ```
 
-**Code (verbatim, lines 783–831 of prototype/src/main.rs):**
+**Code (verbatim, lines 802–850 of prototype/src/main.rs):**
 
 ```rust
     } else {
@@ -2704,7 +2728,7 @@ fn build(app: &App, table: &str, id: i64) -> Result<Built, String> {
             ck.errors.push(format!("Paired transfer: posted once, from row #{}", i(&r, "pair_id")));
         }
         let basis = s(&r, "basis");
-        if basis.starts_with("AI") || basis.starts_with("Similar") {
+        if chain::needs_confirm(&basis) {
             ck.errors.push(format!("Suggestion ({basis}) not yet confirmed by a person: confirm it in B1 or B2"));
         }
         let idem = db::sha256_hex(format!("{company}|bank|{}|{}|{}|{}|{}|{}|{ord}", bi.account, bi.date, bi.debit, bi.credit, bi.narr, bi.reference).as_bytes());
@@ -2741,6 +2765,8 @@ fn zoho_json(v: &tally::Voucher) -> Value {
 }
 ```
 
+> Beta 1.5: `chain::needs_confirm` decides which bases need a person. It covers AI, Similar and Firm rows.
+
 **How it works, part by part:**
 1. `ord` — counts earlier identical rows (same batch, account, date, amounts, narration) so two genuine identical payments get different keys, while a re-import of the same row keeps its key.
 2. `basis.starts_with("AI") || basis.starts_with("Similar")` — an AI or look-alike suggestion cannot be posted until a person confirms it in B1 or B2.
@@ -2764,7 +2790,7 @@ fn zoho_json(v: &tally::Voucher) -> Value {
  target zoho and configured ──► sign in; on failure audit and fall back to a file
 ```
 
-**Code (verbatim, lines 833–871 of prototype/src/main.rs):**
+**Code (verbatim, lines 852–890 of prototype/src/main.rs):**
 
 ```rust
 fn post(app: &App, body: &Value) -> Result<Value, String> {
@@ -2834,7 +2860,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
      needs non-empty ──► XML of masters
 ```
 
-**Code (verbatim, lines 872–911 of prototype/src/main.rs):**
+**Code (verbatim, lines 891–930 of prototype/src/main.rs):**
 
 ```rust
     // build every voucher first, so the masters they need can be created before any entry is sent
@@ -2906,7 +2932,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
  file mode ──► keep masters XML; report each master as "in file"
 ```
 
-**Code (verbatim, lines 912–957 of prototype/src/main.rs):**
+**Code (verbatim, lines 931–976 of prototype/src/main.rs):**
 
 ```rust
                         Ok(raw) => {
@@ -2980,7 +3006,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
  fail(name, why) ──► every voucher using it gets the error and is dropped
 ```
 
-**Code (verbatim, lines 958–973 of prototype/src/main.rs):**
+**Code (verbatim, lines 977–992 of prototype/src/main.rs):**
 
 ```rust
     let mut zoho_live = zoho_live;
@@ -3023,7 +3049,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
  afterwards: save Zoho chart in settings ; audit masters.zoho
 ```
 
-**Code (verbatim, lines 974–1020 of prototype/src/main.rs):**
+**Code (verbatim, lines 993–1039 of prototype/src/main.rs):**
 
 ```rust
             match (&mut zoho_live, need) {
@@ -3098,7 +3124,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
      same idem key already posted/unknown/confirmed for this target type? ──► rec "duplicate" ──► next
 ```
 
-**Code (verbatim, lines 1021–1057 of prototype/src/main.rs):**
+**Code (verbatim, lines 1040–1076 of prototype/src/main.rs):**
 
 ```rust
     for (id, b) in built {
@@ -3165,7 +3191,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
  target zoho without session, or xml ──► queue for file
 ```
 
-**Code (verbatim, lines 1058–1108 of prototype/src/main.rs):**
+**Code (verbatim, lines 1077–1127 of prototype/src/main.rs):**
 
 ```rust
         let vxml = v.to_xml();
@@ -3245,7 +3271,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
  audit "export.file" ──► reply { results, summary, outbox, masters, file, tally_down }
 ```
 
-**Code (verbatim, lines 1109–1136 of prototype/src/main.rs):**
+**Code (verbatim, lines 1128–1155 of prototype/src/main.rs):**
 
 ```rust
     if !batch_xml.is_empty() {
@@ -3303,7 +3329,7 @@ fn post(app: &App, body: &Value) -> Result<Value, String> {
  DELETE old recon rows ──► INSERT each line (state open) ──► count by bucket ──► audit
 ```
 
-**Code (verbatim, lines 1138–1175 of prototype/src/main.rs):**
+**Code (verbatim, lines 1157–1194 of prototype/src/main.rs):**
 
 ```rust
 // ------------------------------------------------------------------ reconciliation
@@ -3369,7 +3395,7 @@ const RECON_SQL: &str = "SELECT r.id, r.pass, r.bucket, r.flags, r.d_taxable, r.
  reject ──► only PROPOSED ──► books side becomes ONLY_BOOKS ; add a new ONLY_2B line for the portal side
 ```
 
-**Code (verbatim, lines 1177–1198 of prototype/src/main.rs):**
+**Code (verbatim, lines 1196–1217 of prototype/src/main.rs):**
 
 ```rust
 fn recon_decide(app: &App, body: &Value) -> Result<Value, String> {
@@ -3416,7 +3442,7 @@ fn recon_decide(app: &App, body: &Value) -> Result<Value, String> {
  insert_doc as kind purchase ──► mark the recon line added/MATCHED ──► message with the new id
 ```
 
-**Code (verbatim, lines 1199–1231 of prototype/src/main.rs):**
+**Code (verbatim, lines 1218–1250 of prototype/src/main.rs):**
 
 ```rust
         "add_to_books" => {
@@ -3476,7 +3502,7 @@ fn recon_decide(app: &App, body: &Value) -> Result<Value, String> {
  note ──► save the remark          other action ──► Err        ──► audit and reply
 ```
 
-**Code (verbatim, lines 1232–1252 of prototype/src/main.rs):**
+**Code (verbatim, lines 1251–1271 of prototype/src/main.rs):**
 
 ```rust
         "query" => {
@@ -3523,7 +3549,7 @@ fn recon_decide(app: &App, body: &Value) -> Result<Value, String> {
  each sheet = Sheet { name, title, headers(name,width), rows of Cell, totals }
 ```
 
-**Code (verbatim, lines 1254–1299 of prototype/src/main.rs):**
+**Code (verbatim, lines 1273–1318 of prototype/src/main.rs):**
 
 ```rust
 // ------------------------------------------------------------------ reports
@@ -3598,7 +3624,7 @@ fn report(app: &App, id: &str) -> Result<Vec<Sheet>, String> {
  anything else ──► Err "Unknown report"
 ```
 
-**Code (verbatim, lines 1300–1353 of prototype/src/main.rs):**
+**Code (verbatim, lines 1319–1372 of prototype/src/main.rs):**
 
 ```rust
         "R3" => {
@@ -3680,7 +3706,7 @@ fn report(app: &App, id: &str) -> Result<Vec<Sheet>, String> {
  cash present ──► add "Cash withdrawn from bank (contra)" / "Cash deposited into bank (contra)" rows
 ```
 
-**Code (verbatim, lines 1355–1400 of prototype/src/main.rs):**
+**Code (verbatim, lines 1374–1419 of prototype/src/main.rs):**
 
 ```rust
 fn dmy(iso: &str) -> String {
@@ -3756,7 +3782,7 @@ fn rp_statement(c: &Connection) -> Result<Vec<Sheet>, String> {
  reconciliation: stated balance, computed balance, difference (should be nil)
 ```
 
-**Code (verbatim, lines 1401–1447 of prototype/src/main.rs):**
+**Code (verbatim, lines 1420–1466 of prototype/src/main.rs):**
 
 ```rust
     let mut opening = vec![0i64; ncol];
@@ -3830,7 +3856,7 @@ fn rp_statement(c: &Connection) -> Result<Vec<Sheet>, String> {
  headers: Particulars [Cash] bank… Total ──► Sheet "Receipts & Payments" + Sheet "Bank accounts"
 ```
 
-**Code (verbatim, lines 1448–1484 of prototype/src/main.rs):**
+**Code (verbatim, lines 1467–1503 of prototype/src/main.rs):**
 
 ```rust
     // notes
@@ -3893,7 +3919,7 @@ fn rp_statement(c: &Connection) -> Result<Vec<Sheet>, String> {
  report_json ──► for each sheet: cells to JSON (text, {"m":paise}, {"n":n}, {"b":text}, bold/flag variants), totals per column
 ```
 
-**Code (verbatim, lines 1486–1530 of prototype/src/main.rs):**
+**Code (verbatim, lines 1505–1549 of prototype/src/main.rs):**
 
 ```rust
 fn report_meta(app: &App) -> Result<Vec<(&'static str, String)>, String> {
@@ -3967,7 +3993,7 @@ fn report_json(sheets: &[Sheet]) -> Value {
  ──► { masked, counts }
 ```
 
-**Code (verbatim, lines 1532–1577 of prototype/src/main.rs):**
+**Code (verbatim, lines 1551–1596 of prototype/src/main.rs):**
 
 ```rust
 // ------------------------------------------------------------------ AI corner: redaction preview
@@ -4041,7 +4067,7 @@ fn redact(c: &Connection, text: &str) -> Value {
  sort by name
 ```
 
-**Code (verbatim, lines 1579–1598 of prototype/src/main.rs):**
+**Code (verbatim, lines 1598–1617 of prototype/src/main.rs):**
 
 ```rust
 // ------------------------------------------------------------------ routing
@@ -4088,7 +4114,7 @@ fn state(app: &App) -> Result<Value, String> {
               ──► chain {ok, entries}
 ```
 
-**Code (verbatim, lines 1599–1634 of prototype/src/main.rs):**
+**Code (verbatim, lines 1618–1653 of prototype/src/main.rs):**
 
 ```rust
     let mut out = json!({"user": app.actor, "version": VERSION, "data_dir": app.dir.to_string_lossy(), "client_dir": if app.conn.is_some() { app.client_root().to_string_lossy().to_string() } else { String::new() }, "data_cfg": data_cfg_path().to_string_lossy(), "clients": clients, "file": app.file});
@@ -4121,13 +4147,15 @@ fn state(app: &App) -> Result<Value, String> {
             "unknown": n("SELECT COUNT(*) FROM posting WHERE status='unknown'"),
             "R13": n("SELECT COUNT(*) FROM recon WHERE bucket IN ('ONLY_BOOKS','VALUE_DIFF') AND state<>'rejected'"),
             "R14": n("SELECT COUNT(*) FROM bank WHERE COALESCE(aflag,'')<>''"),
-            "B2s": n("SELECT COUNT(*) FROM bank WHERE (basis LIKE 'AI%' OR basis LIKE 'Similar%') AND status NOT IN ('posted','exported','confirmed_posted','paired')"),
+            "B2s": n("SELECT COUNT(*) FROM bank WHERE (basis LIKE 'AI%' OR basis LIKE 'Similar%' OR basis LIKE 'Firm%') AND status NOT IN ('posted','exported','confirmed_posted','paired')"),
         });
         out["chain"] = json!({"ok": ok, "entries": entries});
     }
     Ok(out)
 }
 ```
+
+> Beta 1.5: the count B2s now includes Firm rows.
 
 **How it works, part by part:**
 1. `out["meta"] = Value::Object(meta);` — assign into a JSON value by key.
@@ -4207,10 +4235,10 @@ fn state(app: &App) -> Result<Value, String> {
         ──► remember folder in client_folders.json ──► db::open ──► set name, GSTIN, FY ──► audit ──► open it
 ```
 
-**Code (verbatim, lines 1636–1685 of prototype/src/main.rs):**
+**Code (verbatim, lines 1655–1704 of prototype/src/main.rs):**
 
 ```rust
-const SETTABLE: &[&str] = &["client_name", "client_gstin", "fy", "tally_host", "tally_port", "tally_company", "tally_encoding", "led_sales", "led_purchase", "led_out_igst", "led_out_cgst", "led_out_sgst", "led_in_igst", "led_in_cgst", "led_in_sgst", "led_cess", "led_roundoff", "tol_value", "tol_days", "ai_mode", "ai_provider", "ai_model", "ai_endpoint", "accent", "theme", "library_rules", "zoho_org", "zoho_region", "zoho_client_id", "zoho_api_base", "zoho_accounts_base", "books", "global_rules", "auto_masters"];
+const SETTABLE: &[&str] = &["client_name", "client_gstin", "fy", "tally_host", "tally_port", "tally_company", "tally_encoding", "led_sales", "led_purchase", "led_out_igst", "led_out_cgst", "led_out_sgst", "led_in_igst", "led_in_cgst", "led_in_sgst", "led_cess", "led_roundoff", "tol_value", "tol_days", "ai_mode", "ai_provider", "ai_model", "ai_endpoint", "accent", "theme", "library_rules", "zoho_org", "zoho_region", "zoho_client_id", "zoho_api_base", "zoho_accounts_base", "books", "global_rules", "auto_masters", "gstin_name_use"];
 
 fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, body: &[u8]) -> Result<Out, String> {
     let bj = || -> Result<Value, String> {
@@ -4262,6 +4290,8 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
         }
 ```
 
+> Beta 1.5: the list of settings that can be set from the screen has new names for the GSTIN name choice.
+
 **How it works, part by part:**
 1. `const SETTABLE: &[&str] = &[…];` — the allow-list of setting keys the screen may write.
 2. `let bj = || -> Result<Value, String> { … };` — a closure that parses the body only when called, so routes without a body do not pay for it. `serde_json::from_slice(body).map_err(|e| format!("Bad request body: {e}"))` gives a readable error.
@@ -4289,7 +4319,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
  anything changed ──► audit "settings"      library_rules touched ──► reclassify
 ```
 
-**Code (verbatim, lines 1691–1730 of prototype/src/main.rs):**
+**Code (verbatim, lines 1710–1749 of prototype/src/main.rs):**
 
 ```rust
         ("POST", "/api/settings") => {
@@ -4358,7 +4388,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             ──► audit (if a client is open) ──► message: restart, then copy files across
 ```
 
-**Code (verbatim, lines 1732–1748 of prototype/src/main.rs):**
+**Code (verbatim, lines 1751–1767 of prototype/src/main.rs):**
 
 ```rust
         ("POST", "/api/datafolder") => {
@@ -4400,7 +4430,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
  sort groups by total amount, biggest first ──► [{key, dir, rows[]}]
 ```
 
-**Code (verbatim, lines 1795–1810 of prototype/src/main.rs):**
+**Code (verbatim, lines 1814–1829 of prototype/src/main.rs):**
 
 ```rust
         ("GET", "/api/suspense") => {
@@ -4442,7 +4472,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
  reclassify ──► read the rule's code (U0001…) ──► audit "rule.save" ──► {reclassified, code}
 ```
 
-**Code (verbatim, lines 1821–1839 of prototype/src/main.rs):**
+**Code (verbatim, lines 1840–1858 of prototype/src/main.rs):**
 
 ```rust
         ("POST", "/api/rule/save") => {
@@ -4488,7 +4518,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
  audit proposal.bulk ──► reclassify once ──► {decided, skipped, reclassified}
 ```
 
-**Code (verbatim, lines 1853–1871 of prototype/src/main.rs):**
+**Code (verbatim, lines 1872–1890 of prototype/src/main.rs):**
 
 ```rust
         ("POST", "/api/proposals/bulk") => {
@@ -4531,7 +4561,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
  posting must have status unknown ──► update posting and the record ──► audit
 ```
 
-**Code (verbatim, lines 1887–1905 of prototype/src/main.rs):**
+**Code (verbatim, lines 1906–1924 of prototype/src/main.rs):**
 
 ```rust
         ("POST", "/api/posting/resolve") => {
@@ -4578,7 +4608,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
  else ──► JSON {meta, sheets}
 ```
 
-**Code (verbatim, lines 1962–1983 of prototype/src/main.rs):**
+**Code (verbatim, lines 1981–2002 of prototype/src/main.rs):**
 
 ```rust
         ("GET", "/api/report") => {
@@ -4627,7 +4657,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
  v5::handles(path) ──► v5::route          else ──► v3::route
 ```
 
-**Code (verbatim, lines 2001–2016 of prototype/src/main.rs):**
+**Code (verbatim, lines 2020–2058 of prototype/src/main.rs):**
 
 ```rust
         ("POST", "/api/quit") => {
@@ -4642,11 +4672,36 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             ok(json!({}))
         }
         _ if path.starts_with("/api/route") || path.starts_with("/api/portal/") => portal::route(app, method, path, body),
+        ("GET", "/api/chain") => ok(chain::overview(app)?),
+        ("POST", "/api/chain/run") => {
+            let b = bj()?;
+            let ch = if s(&b, "chain").is_empty() { "C1".to_string() } else { s(&b, "chain") };
+            ok(chain::run(app, &ch, "manual")?)
+        }
+        ("GET", "/api/chain/run") => ok(chain::run_detail(app.c()?, q.get("id").and_then(|x| x.parse().ok()).unwrap_or(0))?),
+        ("POST", "/api/chain/settings") => ok(chain::settings(app, &bj()?)?),
+        ("POST", "/api/audit/names") => {
+            let b = bj()?;
+            ok(chain::audit_names(app, b.get("apply").and_then(|x| x.as_bool()).unwrap_or(false))?)
+        }
+        ("GET", "/api/gstin") => ok(gstin::table(app)?),
+        ("POST", "/api/gstin/fill") => ok(gstin::fill(app)?),
+        ("POST", "/api/gstin/check") => ok(gstin::check(&s(&bj()?, "gstin"))?),
+        ("POST", "/api/gstin/captcha") => ok(gstin::captcha(app, &s(&bj()?, "gstin"))?),
+        ("POST", "/api/gstin/answer") => {
+            let b = bj()?;
+            ok(gstin::answer(app, &s(&b, "gstin"), &s(&b, "captcha"))?)
+        }
+        ("POST", "/api/gstin/collect") => ok(gstin::collect(app)?),
+        ("GET", "/api/client/erase") => ok(erase::preview(app, q.get("file").map(|x| x.as_str()).unwrap_or(""))?),
+        ("POST", "/api/client/erase") => ok(erase::erase(app, &bj()?)?),
         _ if v5::handles(path) => v5::route(app, method, path, q, body),
         _ => v3::route(app, method, path, q, body),
     }
 }
 ```
+
+> Beta 1.5: new routes for chains (`/api/chain`), the Audit agent (`/api/audit/names`), GSTIN names (`/api/gstin`) and client erasure (`/api/client/erase`).
 
 **How it works, part by part:**
 1. `std::thread::spawn(|| { sleep(300ms); std::process::exit(0); });` — start a second thread so the reply can be sent before the program ends. `|| { … }` is a closure with no parameters.
@@ -4668,7 +4723,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
  three earlier corrections ──► learn() ──► recon_run()
 ```
 
-**Code (verbatim, lines 2018–2057 of prototype/src/main.rs):**
+**Code (verbatim, lines 2060–2099 of prototype/src/main.rs):**
 
 ```rust
 // ------------------------------------------------------------------ demo workspace
@@ -4735,7 +4790,7 @@ fn demo(app: &mut App) -> Result<Value, String> {
  ct_eq: equal length, and OR together the XOR of every byte pair ──► 0 means equal
 ```
 
-**Code (verbatim, lines 2059–2096 of prototype/src/main.rs):**
+**Code (verbatim, lines 2101–2138 of prototype/src/main.rs):**
 
 ```rust
 // ------------------------------------------------------------------ server
@@ -4806,7 +4861,7 @@ fn ct_eq(a: &str, b: &str) -> bool {
         else ──► old folder
 ```
 
-**Code (verbatim, lines 2098–2130 of prototype/src/main.rs):**
+**Code (verbatim, lines 2140–2172 of prototype/src/main.rs):**
 
 ```rust
 /// `VoucherFlow.json` next to the program: {"data_dir": "<any folder the user pasted>"}.
@@ -4869,7 +4924,7 @@ fn data_dir() -> PathBuf {
  other systems ──► xdg-open <url>
 ```
 
-**Code (verbatim, lines 2132–2157 of prototype/src/main.rs):**
+**Code (verbatim, lines 2174–2199 of prototype/src/main.rs):**
 
 ```rust
 fn open_window(url: &str) {
@@ -4922,7 +4977,7 @@ fn open_window(url: &str) {
  else make 32 random bytes ──► 64 hex characters ──► store (Credential Manager / .dbkey file) ──► return
 ```
 
-**Code (verbatim, lines 2159–2180 of prototype/src/main.rs):**
+**Code (verbatim, lines 2201–2222 of prototype/src/main.rs):**
 
 ```rust
 /// The workspace key for this Windows user: read from Credential Manager, or made once and stored there.
@@ -4972,7 +5027,7 @@ fn machine_key(dir: &Path) -> String {
  write instance.json {port, token, pid} ──► App ──► reopen last client ──► print the address
 ```
 
-**Code (verbatim, lines 2182–2216 of prototype/src/main.rs):**
+**Code (verbatim, lines 2224–2258 of prototype/src/main.rs):**
 
 ```rust
 fn main() {
@@ -5041,7 +5096,7 @@ fn main() {
    read body (at most 41 MB)
 ```
 
-**Code (verbatim, lines 2217–2262 of prototype/src/main.rs):**
+**Code (verbatim, lines 2259–2304 of prototype/src/main.rs):**
 
 ```rust
     println!("Keep this window open while you work. Close it (or use Quit in the app) to stop.");
@@ -5120,7 +5175,7 @@ fn main() {
  else: open Edge/browser, serve on this thread
 ```
 
-**Code (verbatim, lines 2263–2283 of prototype/src/main.rs):**
+**Code (verbatim, lines 2305–2325 of prototype/src/main.rs):**
 
 ```rust
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| route(&mut app, &method, &path, &q, &body)));
@@ -5167,7 +5222,7 @@ fn main() {
  shell::run: Tauri builder ──► window "VoucherFlow" 1440×900 (min 1024×640), centred, drag-and-drop kept ──► run
 ```
 
-**Code (verbatim, lines 2285–2318 of prototype/src/main.rs):**
+**Code (verbatim, lines 2327–2360 of prototype/src/main.rs):**
 
 ```rust
 /// Show the app: the Tauri window on Windows (WebView2), else an Edge app window or the browser.

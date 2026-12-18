@@ -148,8 +148,10 @@ pub fn lookup(name: &str) -> Option<(&'static str, &'static str, &'static str)> 
 }
 
 /// Keywords too general to point at one ledger from a bank narration.
-const WEAK: &[&str] = &["SALES", "PURCHASE", "BILL", "INVOICE", "GST SALES", "EXPORT", "SEZ", "PAYMENT", "TRANSFER", "CHARGES", "INCOME", "EXPENSE", "EXPENSES"];
+const WEAK: &[&str] = &["SALES", "PURCHASE", "BILL", "INVOICE", "GST SALES", "EXPORT", "SEZ", "PAYMENT", "TRANSFER", "CHARGES", "INCOME", "EXPENSE", "EXPENSES", "NEFT", "RTGS", "IMPS", "UPI", "NACH", "ACH", "ECS", "CHQ", "CHEQUE", "CLG", "MMT", "INB", "TRF"];
 ```
+
+> Beta 1.5: `WEAK` now lists payment channels such as NEFT. A channel word alone must not give a Library vote.
 
 **How it works, part by part:**
 1. `-> Option<(&'static str, &'static str, &'static str)>` — the answer is either `Some((name, group, zoho))` or `None`.
@@ -174,7 +176,7 @@ narration ──► clean ──► for each library ledger
                     best ledger + keyword, or None
 ```
 
-**Code (verbatim, lines 57–78 of prototype/src/coa.rs):**
+**Code (verbatim, lines 58–79 of prototype/src/coa.rs):**
 ```rust
 /// Best library ledger for a bank narration, by keyword (longest keyword wins). Sales and purchase
 /// ledgers are skipped: a bank row never decides a GST rate. Returns (ledger, keyword).
@@ -231,7 +233,7 @@ name ──► in library? ──yes──► its group + type ("standard ledger
    longest library keyword (4+ letters) inside the name ──► that ledger's group, or None
 ```
 
-**Code (verbatim, lines 80–126 of prototype/src/coa.rs):**
+**Code (verbatim, lines 81–127 of prototype/src/coa.rs):**
 ```rust
 /// A group for a ledger name that is not a party: library name, then keywords in the name, then words.
 /// Returns (tally group, zoho type, basis).
@@ -309,7 +311,7 @@ meta "books" ──► zoho? ──► read "zoho_accounts" : read "tally_ledger
                  ("zoho"|"tally", [(name, group)])
 ```
 
-**Code (verbatim, lines 128–137 of prototype/src/coa.rs):**
+**Code (verbatim, lines 129–138 of prototype/src/coa.rs):**
 ```rust
 /// Ledgers in the client's books with their group: Tally (name, parent) or Zoho (name, account type).
 pub fn books_list(c: &Connection) -> (String, Vec<(String, String)>) {
@@ -344,7 +346,7 @@ typed words ──► for each: any name word starts with it (or contains it, if
 context ("sales","purchase","bank_dr","bank_cr") + group ──► allowed? yes/no
 ```
 
-**Code (verbatim, lines 139–162 of prototype/src/coa.rs):**
+**Code (verbatim, lines 140–163 of prototype/src/coa.rs):**
 ```rust
 fn words(x: &str) -> Vec<String> {
     clean(x).split(' ').filter(|w| w.len() >= 2).map(String::from).collect()
@@ -396,7 +398,7 @@ suggest(query, context, limit, learned?)
    └─ group_for(name): group in the books ──► else guess() ──► Zoho type shown as display name
 ```
 
-**Code (verbatim, lines 164–188 of prototype/src/coa.rs):**
+**Code (verbatim, lines 165–189 of prototype/src/coa.rs):**
 ```rust
 /// Ranked suggestions for a ledger box. `q` is what the person typed or the narration of the row.
 /// `learned` = false leaves out what this client learned (used by the out-of-sample test in L4).
@@ -453,7 +455,7 @@ learned? ──no──► skip
       sharing words with the query ──► 50 + overlap*25 + uses/10             "used here"
 ```
 
-**Code (verbatim, lines 189–222 of prototype/src/coa.rs):**
+**Code (verbatim, lines 190–223 of prototype/src/coa.rs):**
 ```rust
     if learned {
         // client rules that match the text
@@ -516,7 +518,7 @@ library rows fitting context ──► name overlap: 20 + overlap*30
 all candidates ──► sort by score (high first), then name ──► first `limit` ──► JSON list
 ```
 
-**Code (verbatim, lines 223–248 of prototype/src/coa.rs):**
+**Code (verbatim, lines 224–249 of prototype/src/coa.rs):**
 ```rust
     // ledgers in the books
     for (name, g) in &list {
@@ -572,7 +574,7 @@ last 400 rows a person classified (basis 'User')
         {with_learning: {rows, hit1, hit3, missed}, without_learning: {...}}
 ```
 
-**Code (verbatim, lines 250–274 of prototype/src/coa.rs):**
+**Code (verbatim, lines 251–275 of prototype/src/coa.rs):**
 ```rust
 /// Self-learning test: for every bank row a person classified, does the suggester put that person's ledger
 /// first (hit@1) or in the first three (hit@3)? Scored twice: with what the client learned (in-sample)
@@ -623,7 +625,7 @@ books = "zoho" ──yes──► ZOHO_TYPES as [{value,name,nature}]
           └─no──► TALLY_GROUPS as [{value,name,parent,nature}]
 ```
 
-**Code (verbatim, lines 276–282 of prototype/src/coa.rs):**
+**Code (verbatim, lines 277–283 of prototype/src/coa.rs):**
 ```rust
 pub fn groups_json(books: &str) -> Value {
     if books == "zoho" {
@@ -652,7 +654,7 @@ cargo test ──► data_is_consistent  (28 groups, every ledger's group and ty
            └─► keyword_from_narration (electricity, UPI name gives none, income never on withdrawal)
 ```
 
-**Code (verbatim, lines 284–313 of prototype/src/coa.rs):**
+**Code (verbatim, lines 285–314 of prototype/src/coa.rs):**
 ```rust
 #[cfg(test)]
 mod tests {
@@ -852,7 +854,7 @@ open() ──► path = DIR/firm.vfdb ──► plain file? use no key : use wor
 log(action, detail) ──► insert row in glog ──► a client open? ──yes──► also app.audit("firm.<action>")
 ```
 
-**Code (verbatim, lines 13–52 of prototype/src/firm.rs):**
+**Code (verbatim, lines 13–50 of prototype/src/firm.rs):**
 ```rust
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
@@ -867,6 +869,12 @@ CREATE TABLE IF NOT EXISTS gmap(
 CREATE TABLE IF NOT EXISTS bprof(
   id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, bank TEXT NOT NULL, kind TEXT NOT NULL, fingerprint TEXT NOT NULL,
   rows INTEGER, uses INTEGER NOT NULL DEFAULT 1, first_file TEXT, created TEXT, last_used TEXT);
+CREATE TABLE IF NOT EXISTS gname(
+  gstin TEXT PRIMARY KEY, legal TEXT, trade TEXT, status TEXT, constitution TEXT, reg_date TEXT, cancel_date TEXT,
+  taxpayer_type TEXT, jurisdiction TEXT, source TEXT, fetched TEXT);
+CREATE TABLE IF NOT EXISTS gseen(
+  key TEXT NOT NULL, direction TEXT NOT NULL, client TEXT NOT NULL, ledger TEXT NOT NULL, vtype TEXT NOT NULL,
+  n INTEGER NOT NULL, updated TEXT, PRIMARY KEY(key, direction, client));
 CREATE TABLE IF NOT EXISTS glog(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 ";
 
@@ -886,15 +894,9 @@ pub fn open() -> Result<Connection, String> {
     c.execute_batch(SCHEMA).map_err(es)?;
     Ok(c)
 }
-
-fn log(app: &App, f: &Connection, action: &str, detail: &str) -> Result<(), String> {
-    f.execute("INSERT INTO glog(ts,actor,action,detail) VALUES(?1,?2,?3,?4)", params![db::now(), app.actor, action, detail]).map_err(es)?;
-    if app.conn.is_some() {
-        app.audit(&format!("firm.{action}"), detail)?;
-    }
-    Ok(())
-}
 ```
+
+> Beta 1.5: two new tables, `gname` (names for GSTINs) and `gseen` (what each client decided for a counterparty). The `log` function moved lower in the file.
 
 **How it works, part by part:**
 1. `static DIR: OnceLock<PathBuf> = OnceLock::new();` — a global that can be set once. `PathBuf` is an owned file path. `set_dir` calls `DIR.set(d).ok()`; `.ok()` discards the error if it was already set.
@@ -923,7 +925,7 @@ client meta global_rules == "on"? ──no──► []
    └─ drop ids in the off list ──► Vec<Rule>
 ```
 
-**Code (verbatim, lines 54–69 of prototype/src/firm.rs):**
+**Code (verbatim, lines 60–75 of prototype/src/firm.rs):**
 ```rust
 /// Global rules that act on this client: none unless the client switched global rules on;
 /// minus the rules this client switched off for itself.
@@ -963,7 +965,7 @@ firm store ──► all grule rows ──► client open? ──yes──► cl
                               └─► last 50 log lines ──► JSON {rules, client_on, log, file}
 ```
 
-**Code (verbatim, lines 71–87 of prototype/src/firm.rs):**
+**Code (verbatim, lines 77–93 of prototype/src/firm.rs):**
 ```rust
 pub fn list(app: &App) -> Result<Value, String> {
     let f = open()?;
@@ -1006,7 +1008,7 @@ pattern, ledger, vtype, direction ──► valid? ──no──► error text
    └─ INSERT grule + author + source client ──► log "rule.add" ──► (new id, true)
 ```
 
-**Code (verbatim, lines 89–119 of prototype/src/firm.rs):**
+**Code (verbatim, lines 95–125 of prototype/src/firm.rs):**
 ```rust
 fn valid(pat: &str, led: &str, vt: &str, dir: &str) -> Result<(), String> {
     if pat.trim().len() < 2 || led.trim().is_empty() {
@@ -1064,7 +1066,7 @@ form ──► id > 0? ──yes──► valid ──► UPDATE ──► 0 row
 toggle(id): active = 1 - active ──► log "rule.toggle"
 ```
 
-**Code (verbatim, lines 121–148 of prototype/src/firm.rs):**
+**Code (verbatim, lines 127–154 of prototype/src/firm.rs):**
 ```rust
 pub fn save(app: &App, b: &Value) -> Result<Value, String> {
     let (pat, led, vt, dir) = (s(b, "pattern"), s(b, "ledger"), s(b, "vtype"), s(b, "direction"));
@@ -1117,7 +1119,7 @@ share(client rule id) ──► read client rule ──► add(...,"shared") ─
 adopt(global id) ──► read global rule ──► INSERT client rule (origin 'global') ──► audit ──► {rule_id}
 ```
 
-**Code (verbatim, lines 150–181 of prototype/src/firm.rs):**
+**Code (verbatim, lines 156–187 of prototype/src/firm.rs):**
 ```rust
 /// Switch one global rule off (or back on) for the open client only.
 pub fn client_off(app: &App, id: i64, off: bool) -> Result<(), String> {
@@ -1173,7 +1175,7 @@ map_template(kind) ──► SELECT gmap rows ordered by rate (as a number), sup
 save_template(kind, rows) ──► for each row: INSERT … ON CONFLICT(kind,rate,supply) DO UPDATE ──► log ──► count
 ```
 
-**Code (verbatim, lines 183–201 of prototype/src/firm.rs):**
+**Code (verbatim, lines 189–207 of prototype/src/firm.rs):**
 ```rust
 // ---------------------------------------------------------------- ledger-map templates
 
@@ -1217,7 +1219,7 @@ statement text ──► find heading line (fingerprint) ──► keep lines ab
    └─ else first word of the account name (max 8 letters) ──► else "BANK"
 ```
 
-**Code (verbatim, lines 203–228 of prototype/src/firm.rs):**
+**Code (verbatim, lines 209–234 of prototype/src/firm.rs):**
 ```rust
 // ---------------------------------------------------------------- bank statement profiles
 
@@ -1268,7 +1270,7 @@ first 80 lines ──► clean each ──► keep words found in HEAD_WORDS
    no heading ──► ""
 ```
 
-**Code (verbatim, lines 230–241 of prototype/src/firm.rs):**
+**Code (verbatim, lines 236–247 of prototype/src/firm.rs):**
 ```rust
 const HEAD_WORDS: &[&str] = &["DATE", "NARRATION", "PARTICULARS", "DESCRIPTION", "DETAILS", "REMARKS", "DEPOSIT", "DEPOSITS", "WITHDRAWAL", "WITHDRAWALS", "DEBIT", "CREDIT", "BALANCE", "CHQ", "CHEQUE", "REF", "VALUE", "AMOUNT", "DR", "CR", "TXN", "TRANSACTION"];
 
@@ -1306,7 +1308,7 @@ text ──► fingerprint empty? ──yes──► nothing
    └─ new ──► version = count of this bank + 1 ──► name <BANK>_BKST_V<n> ──► insert ──► log ──► "New statement format saved…"
 ```
 
-**Code (verbatim, lines 243–270 of prototype/src/firm.rs):**
+**Code (verbatim, lines 249–276 of prototype/src/firm.rs):**
 ```rust
 /// After a bank import: a statement whose balance carries row to row teaches its layout as a profile
 /// (`<BANK>_BKST_V<n>`). The same layout later is recognised by name; a new layout of the same bank gets
@@ -1359,7 +1361,7 @@ pub fn profiles() -> Result<Vec<Value>, String> {
 cargo test ──► bank_codes_and_headings
 ```
 
-**Code (verbatim, lines 272–284 of prototype/src/firm.rs):**
+**Code (verbatim, lines 278–290 of prototype/src/firm.rs):**
 ```rust
 #[cfg(test)]
 mod tests {

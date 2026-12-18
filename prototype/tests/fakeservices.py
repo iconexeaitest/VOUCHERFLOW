@@ -6,6 +6,7 @@ JOURNALS = []
 ACCOUNTS = [[a, "expense"] for a in ["HDFC Bank CA 4471", "Bank Charges", "Bank Interest", "Electricity Charges", "Rent", "Salaries Payable", "GST Payable", "TDS Payable", "PF Payable", "Cash", "Power & Fuel", "Sundry Debtors", "Insurance"]]
 ACCOUNTS += [["Accounts Receivable", "accounts_receivable"], ["Accounts Payable", "accounts_payable"]]
 CONTACTS = []
+AI_CALLS = [0]  # every AI request that reached this stand-in, counted for the budget test
 UNMASKED = re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b|\b[6-9]\d{9}\b|\b\d{11,18}\b")
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -24,10 +25,12 @@ class H(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0)); body = self.rfile.read(n).decode()
         p = urllib.parse.urlparse(self.path).path
         if p == "/v1/messages":
+            AI_CALLS[0] += 1
             if not self.headers.get("x-api-key"): return self.send(401, {"error": "no key"})
             j = json.loads(body); a = self.answer(j["messages"][0]["content"])
             return self.send(400, {"error": "unmasked identifier in prompt"}) if a is None else self.send(200, {"content": [{"type": "text", "text": json.dumps(a)}]})
         if p.endswith("/chat/completions"):
+            AI_CALLS[0] += 1
             j = json.loads(body); a = self.answer(j["messages"][-1]["content"])
             return self.send(400, {"error": "unmasked identifier in prompt"}) if a is None else self.send(200, {"choices": [{"message": {"content": json.dumps(a)}}]})
         if p == "/oauth/v2/token":
@@ -61,6 +64,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path == "/books/v3/contacts":
             name = urllib.parse.parse_qs(u.query).get("contact_name", [""])[0]
             return self.send(200, {"code": 0, "contacts": [{"contact_id": "C%d" % (k + 1), "contact_name": c["contact_name"]} for k, c in enumerate(CONTACTS) if c["contact_name"] == name]})
+        if u.path == "/stats":
+            return self.send(200, {"ai_calls": AI_CALLS[0]})
         if u.path == "/contacts":
             return self.send(200, CONTACTS)
         if u.path == "/journals":

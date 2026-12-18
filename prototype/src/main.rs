@@ -6,6 +6,9 @@
 
 mod ai;
 mod bankx;
+mod chain;
+mod erase;
+mod gstin;
 mod classify;
 mod coa;
 mod coa_data;
@@ -249,6 +252,11 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         for mut d in docs {
             if d.party.is_empty() && !d.gstin.is_empty() {
                 d.party = c.query_row("SELECT party FROM doc WHERE gstin=?1 AND party<>'' ORDER BY id DESC LIMIT 1", [&d.gstin], |r| r.get(0)).optional().map_err(es)?.unwrap_or_default();
+                if d.party.is_empty() {
+                    if let Some(rec) = gstin::cached(&d.gstin) {
+                        d.party = gstin::party_name(c, &rec);
+                    }
+                }
                 if d.party.is_empty() && matches!(d.sec.as_str(), "b2b" | "cdnr" | "") {
                     need_party += 1;
                 }
@@ -361,6 +369,12 @@ fn import(app: &mut App, q: &HashMap<String, String>, body: &[u8]) -> Result<Val
         }
         c.execute("UPDATE import_batch SET notes=?1 WHERE id=?2", params![notes.join("; "), bid]).map_err(es)?;
         app.audit("import", &format!("batch {bid} bank {account} {name} sha256 {sha} rows {}", br.rows.len()))?;
+        if chain::is_on(c, "C1") {
+            match chain::run(app, "C1", "import") {
+                Ok(r) => notes.push(format!("Chain C1 ran (run {}): {}", r["id"], s(&r, "summary"))),
+                Err(e) => notes.push(format!("Chain C1 did not run: {e}")),
+            }
+        }
         return Ok(json!({"batch": bid, "kind": "bank", "rows": br.rows.len(), "skipped": skipped, "notes": notes}));
     }
 
@@ -537,11 +551,16 @@ fn learner_eval(c: &Connection) -> Result<Value, String> {
 }
 
 pub(crate) fn reclassify(app: &App) -> Result<i64, String> {
+    reclassify_rows(app, false)
+}
+
+/// `keep_ai`: leave rows the AI agent answered as they are, so a chain run does not pay for the same answer twice.
+pub(crate) fn reclassify_rows(app: &App, keep_ai: bool) -> Result<i64, String> {
     let c = app.c()?;
     c.execute("UPDATE rule SET code='U'||printf('%04d',id) WHERE code IS NULL OR code=''", []).map_err(es)?;
     let (rules, memory, global, lib) = load_rules(c)?;
     let rows: Vec<(i64, String, i64)> = {
-        let mut st = c.prepare("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown','paired') AND basis NOT IN ('User','User split') AND basis NOT LIKE 'Split rule%'").map_err(es)?;
+        let mut st = c.prepare(&format!("SELECT id,narr,debit FROM bank WHERE status NOT IN ('posted','exported','confirmed_posted','unknown','paired') AND basis NOT IN ('User','User split') AND basis NOT LIKE 'Split rule%'{}", if keep_ai { " AND basis NOT LIKE 'AI%'" } else { "" })).map_err(es)?;
         let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(es)?.collect::<Result<Vec<_>, _>>().map_err(es)?;
         v
     };
@@ -648,7 +667,7 @@ fn proposal_preview(c: &Connection) -> Result<Vec<Value>, String> {
 /// Bulk proposals from Suspense (FlowStat F5 tiers 2 and 3): each Suspense group (same counterparty key and
 /// side) gets one proposal, from the nearest row a person or rule already classified (token overlap 50% or
 /// more), else from the chart-of-accounts library keywords. A person approves them, one by one or in bulk.
-fn mine_proposals(c: &Connection) -> Result<i64, String> {
+pub(crate) fn mine_proposals(c: &Connection) -> Result<i64, String> {
     let known: Vec<(std::collections::HashSet<String>, bool, String, String, i64)> = qj(c, "SELECT id, narr, debit, ledger, vtype FROM bank WHERE ledger<>'Suspense' AND ledger<>'(Split)' AND (basis='User' OR basis LIKE 'Rule%' OR basis LIKE 'Memory%' OR basis LIKE 'Global%')", &[])?
         .iter()
         .map(|r| (bankx::tokens(&s(r, "narr")), i(r, "debit") > 0, s(r, "ledger"), s(r, "vtype"), i(r, "id")))
@@ -794,7 +813,7 @@ fn build(app: &App, table: &str, id: i64) -> Result<Built, String> {
             ck.errors.push(format!("Paired transfer: posted once, from row #{}", i(&r, "pair_id")));
         }
         let basis = s(&r, "basis");
-        if basis.starts_with("AI") || basis.starts_with("Similar") {
+        if chain::needs_confirm(&basis) {
             ck.errors.push(format!("Suggestion ({basis}) not yet confirmed by a person: confirm it in B1 or B2"));
         }
         let idem = db::sha256_hex(format!("{company}|bank|{}|{}|{}|{}|{}|{}|{ord}", bi.account, bi.date, bi.debit, bi.credit, bi.narr, bi.reference).as_bytes());
@@ -1626,14 +1645,14 @@ fn state(app: &App) -> Result<Value, String> {
             "unknown": n("SELECT COUNT(*) FROM posting WHERE status='unknown'"),
             "R13": n("SELECT COUNT(*) FROM recon WHERE bucket IN ('ONLY_BOOKS','VALUE_DIFF') AND state<>'rejected'"),
             "R14": n("SELECT COUNT(*) FROM bank WHERE COALESCE(aflag,'')<>''"),
-            "B2s": n("SELECT COUNT(*) FROM bank WHERE (basis LIKE 'AI%' OR basis LIKE 'Similar%') AND status NOT IN ('posted','exported','confirmed_posted','paired')"),
+            "B2s": n("SELECT COUNT(*) FROM bank WHERE (basis LIKE 'AI%' OR basis LIKE 'Similar%' OR basis LIKE 'Firm%') AND status NOT IN ('posted','exported','confirmed_posted','paired')"),
         });
         out["chain"] = json!({"ok": ok, "entries": entries});
     }
     Ok(out)
 }
 
-const SETTABLE: &[&str] = &["client_name", "client_gstin", "fy", "tally_host", "tally_port", "tally_company", "tally_encoding", "led_sales", "led_purchase", "led_out_igst", "led_out_cgst", "led_out_sgst", "led_in_igst", "led_in_cgst", "led_in_sgst", "led_cess", "led_roundoff", "tol_value", "tol_days", "ai_mode", "ai_provider", "ai_model", "ai_endpoint", "accent", "theme", "library_rules", "zoho_org", "zoho_region", "zoho_client_id", "zoho_api_base", "zoho_accounts_base", "books", "global_rules", "auto_masters"];
+const SETTABLE: &[&str] = &["client_name", "client_gstin", "fy", "tally_host", "tally_port", "tally_company", "tally_encoding", "led_sales", "led_purchase", "led_out_igst", "led_out_cgst", "led_out_sgst", "led_in_igst", "led_in_cgst", "led_in_sgst", "led_cess", "led_roundoff", "tol_value", "tol_days", "ai_mode", "ai_provider", "ai_model", "ai_endpoint", "accent", "theme", "library_rules", "zoho_org", "zoho_region", "zoho_client_id", "zoho_api_base", "zoho_accounts_base", "books", "global_rules", "auto_masters", "gstin_name_use"];
 
 fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, body: &[u8]) -> Result<Out, String> {
     let bj = || -> Result<Value, String> {
@@ -2010,6 +2029,29 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             ok(json!({}))
         }
         _ if path.starts_with("/api/route") || path.starts_with("/api/portal/") => portal::route(app, method, path, body),
+        ("GET", "/api/chain") => ok(chain::overview(app)?),
+        ("POST", "/api/chain/run") => {
+            let b = bj()?;
+            let ch = if s(&b, "chain").is_empty() { "C1".to_string() } else { s(&b, "chain") };
+            ok(chain::run(app, &ch, "manual")?)
+        }
+        ("GET", "/api/chain/run") => ok(chain::run_detail(app.c()?, q.get("id").and_then(|x| x.parse().ok()).unwrap_or(0))?),
+        ("POST", "/api/chain/settings") => ok(chain::settings(app, &bj()?)?),
+        ("POST", "/api/audit/names") => {
+            let b = bj()?;
+            ok(chain::audit_names(app, b.get("apply").and_then(|x| x.as_bool()).unwrap_or(false))?)
+        }
+        ("GET", "/api/gstin") => ok(gstin::table(app)?),
+        ("POST", "/api/gstin/fill") => ok(gstin::fill(app)?),
+        ("POST", "/api/gstin/check") => ok(gstin::check(&s(&bj()?, "gstin"))?),
+        ("POST", "/api/gstin/captcha") => ok(gstin::captcha(app, &s(&bj()?, "gstin"))?),
+        ("POST", "/api/gstin/answer") => {
+            let b = bj()?;
+            ok(gstin::answer(app, &s(&b, "gstin"), &s(&b, "captcha"))?)
+        }
+        ("POST", "/api/gstin/collect") => ok(gstin::collect(app)?),
+        ("GET", "/api/client/erase") => ok(erase::preview(app, q.get("file").map(|x| x.as_str()).unwrap_or(""))?),
+        ("POST", "/api/client/erase") => ok(erase::erase(app, &bj()?)?),
         _ if v5::handles(path) => v5::route(app, method, path, q, body),
         _ => v3::route(app, method, path, q, body),
     }

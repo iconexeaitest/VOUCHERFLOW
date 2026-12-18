@@ -463,7 +463,7 @@ pub fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String
             let c = app.c()?;
             let mut n = 0;
             for id in ids(&b) {
-                let row: Option<(String, i64, String, String, String)> = c.query_row("SELECT narr, debit, ledger, vtype, basis FROM bank WHERE id=?1 AND (basis LIKE 'AI%' OR basis LIKE 'Similar%')", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional().map_err(es)?;
+                let row: Option<(String, i64, String, String, String)> = c.query_row("SELECT narr, debit, ledger, vtype, basis FROM bank WHERE id=?1 AND (basis LIKE 'AI%' OR basis LIKE 'Similar%' OR basis LIKE 'Firm%')", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional().map_err(es)?;
                 if let Some((narr, debit, led, vt, basis)) = row {
                     c.execute("INSERT INTO correction(ts,actor,bank_id,key,from_ledger,to_ledger,vtype,direction,from_basis) VALUES(?1,?2,?3,?4,?5,?5,?6,?7,?8)", params![db::now(), app.actor, id, crate::classify::memory_key(&narr), led, vt, if debit > 0 { "Dr" } else { "Cr" }, basis]).map_err(es)?;
                     c.execute("UPDATE bank SET basis='User' WHERE id=?1", [id]).map_err(es)?;

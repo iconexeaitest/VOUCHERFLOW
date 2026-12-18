@@ -466,7 +466,7 @@ def run(data):
 
 ```
 
-**Code (verbatim, lines 522–523 of prototype/tests/api_test.py):**
+**Code (verbatim, lines 716–717 of prototype/tests/api_test.py):**
 
 ```python
 if __name__ == "__main__":
@@ -1201,7 +1201,7 @@ def portal_checks(data):
   read suggestion list ──► apply first suggestion ──► row ledger set, basis "User", query closed
 ```
 
-**Code (verbatim, lines 485–502 of prototype/tests/api_test.py):**
+**Code (verbatim, lines 486–503 of prototype/tests/api_test.py):**
 
 ```python
     rs = call("/api/rule/save", {"pattern": "KAMATCHI", "ledger": "Freight Outward", "vtype": "Payment", "direction": "Dr"})
@@ -1438,7 +1438,7 @@ http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_foreve
   else                 ──► "Office Party Fund" (not an allowed ledger)
 ```
 
-**Code (verbatim, lines 1–22 of prototype/tests/fakeservices.py):**
+**Code (verbatim, lines 1–23 of prototype/tests/fakeservices.py):**
 
 ```python
 """Stand-in for an AI provider (Anthropic Messages and OpenAI-compatible chat) and for Zoho Books
@@ -1449,6 +1449,7 @@ JOURNALS = []
 ACCOUNTS = [[a, "expense"] for a in ["HDFC Bank CA 4471", "Bank Charges", "Bank Interest", "Electricity Charges", "Rent", "Salaries Payable", "GST Payable", "TDS Payable", "PF Payable", "Cash", "Power & Fuel", "Sundry Debtors", "Insurance"]]
 ACCOUNTS += [["Accounts Receivable", "accounts_receivable"], ["Accounts Payable", "accounts_payable"]]
 CONTACTS = []
+AI_CALLS = [0]  # every AI request that reached this stand-in, counted for the budget test
 UNMASKED = re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b|\b[6-9]\d{9}\b|\b\d{11,18}\b")
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -1464,6 +1465,8 @@ class H(http.server.BaseHTTPRequestHandler):
             return {"ledger": "Rent", "confidence": 0.8, "reason": "rent"}
         return {"ledger": "Office Party Fund", "confidence": 0.9, "reason": "not an allowed name"}
 ```
+
+> Beta 1.5: `AI_CALLS` counts every AI request, for the budget test.
 
 **How it works, part by part:**
 1. `ACCOUNTS = [[a, "expense"] for a in [...]]` — a list of `[name, type]` pairs built by a comprehension; all start as `expense`. Line 7 uses `+=` to add two typed accounts for receivables and payables.
@@ -1488,17 +1491,19 @@ class H(http.server.BaseHTTPRequestHandler):
   POST /oauth/v2/token ──► form fields match rt-test / cs-test / refresh_token? ──► access_token tok-123
 ```
 
-**Code (verbatim, lines 23–36 of prototype/tests/fakeservices.py):**
+**Code (verbatim, lines 24–39 of prototype/tests/fakeservices.py):**
 
 ```python
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0)); body = self.rfile.read(n).decode()
         p = urllib.parse.urlparse(self.path).path
         if p == "/v1/messages":
+            AI_CALLS[0] += 1
             if not self.headers.get("x-api-key"): return self.send(401, {"error": "no key"})
             j = json.loads(body); a = self.answer(j["messages"][0]["content"])
             return self.send(400, {"error": "unmasked identifier in prompt"}) if a is None else self.send(200, {"content": [{"type": "text", "text": json.dumps(a)}]})
         if p.endswith("/chat/completions"):
+            AI_CALLS[0] += 1
             j = json.loads(body); a = self.answer(j["messages"][-1]["content"])
             return self.send(400, {"error": "unmasked identifier in prompt"}) if a is None else self.send(200, {"choices": [{"message": {"content": json.dumps(a)}}]})
         if p == "/oauth/v2/token":
@@ -1506,6 +1511,8 @@ class H(http.server.BaseHTTPRequestHandler):
             ok = f.get("refresh_token") == ["rt-test"] and f.get("client_secret") == ["cs-test"] and f.get("grant_type") == ["refresh_token"]
             return self.send(200, {"access_token": "tok-123"} if ok else {"error": "invalid_code"})
 ```
+
+> Beta 1.5: each AI route adds 1 to `AI_CALLS`.
 
 **How it works, part by part:**
 1. `p = urllib.parse.urlparse(self.path).path` — the address without its `?...` part.
@@ -1531,7 +1538,7 @@ class H(http.server.BaseHTTPRequestHandler):
   anything else ──► 404
 ```
 
-**Code (verbatim, lines 37–56 of prototype/tests/fakeservices.py):**
+**Code (verbatim, lines 40–59 of prototype/tests/fakeservices.py):**
 
 ```python
         if p == "/books/v3/chartofaccounts":
@@ -1580,7 +1587,7 @@ class H(http.server.BaseHTTPRequestHandler):
   else 404
 ```
 
-**Code (verbatim, lines 57–71 of prototype/tests/fakeservices.py):**
+**Code (verbatim, lines 60–76 of prototype/tests/fakeservices.py):**
 
 ```python
     def do_GET(self):
@@ -1590,6 +1597,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path == "/books/v3/contacts":
             name = urllib.parse.parse_qs(u.query).get("contact_name", [""])[0]
             return self.send(200, {"code": 0, "contacts": [{"contact_id": "C%d" % (k + 1), "contact_name": c["contact_name"]} for k, c in enumerate(CONTACTS) if c["contact_name"] == name]})
+        if u.path == "/stats":
+            return self.send(200, {"ai_calls": AI_CALLS[0]})
         if u.path == "/contacts":
             return self.send(200, CONTACTS)
         if u.path == "/journals":
@@ -1599,6 +1608,8 @@ class H(http.server.BaseHTTPRequestHandler):
 
 http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 ```
+
+> Beta 1.5: `GET /stats` gives the AI call count.
 
 **How it works, part by part:**
 1. `u = urllib.parse.urlparse(self.path)` — keeps both `u.path` and `u.query`.
@@ -1645,13 +1656,13 @@ http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_foreve
   GSTR-2B page: button ──► /files/2b.json      GSTR-1 page: button ──► "Try after 20 minutes."
 ```
 
-**Code (verbatim, lines 1–30 of prototype/tests/fakeportal.py):**
+**Code (verbatim, lines 1–35 of prototype/tests/fakeportal.py):**
 
 ```python
 """Stand-in GST portal pages for the portal-session test. It is NOT the real portal: it has only the boxes,
 lists and buttons the recipe looks for, so that the browser driver can be tested end to end.
 Usage: python3 fakeportal.py PORT GSTR2B_JSON_FILE"""
-import json, sys
+import base64, json, secrets, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT, SRC = int(sys.argv[1]), sys.argv[2]
@@ -1659,6 +1670,11 @@ DOC = json.load(open(SRC))
 DOC["_stand_in"] = 1  # a different SHA-256 from the sample already imported by hand
 CAPTCHA = ('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#eee"/>'
            '<text x="10" y="28" font-size="22" font-family="monospace">7Q4K2</text></svg>')
+
+# Public Search Taxpayer stand-in (fictional names only): the captcha is always AB12C and belongs to the cookie it was issued with.
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+COOKIES, STATS = set(), {"captcha": 0, "search": 0}
+TAXPAYERS = {"33AAACM1234K1ZU": {"gstin": "33AAACM1234K1ZU", "lgnm": "ANGU MARK COMPANY", "tradeNam": "ANGU MARK", "sts": "Active", "ctb": "Partnership", "rgdt": "01/07/2017"}}
 
 def page(body):
     return f"<!doctype html><html><body>{body}</body></html>".encode()
@@ -1679,6 +1695,8 @@ DASH = page("""<form onsubmit="return false"><select name="fin"><option>Select</
 G2B = page("<h2>GSTR-2B download</h2><button onclick=\"location='/files/2b.json'\">GENERATE JSON FILE TO DOWNLOAD</button>")
 G1 = page("<h2>GSTR-1 download</h2><button onclick=\"document.getElementById('m').textContent='Your request is being processed. Try after 20 minutes.'\">GENERATE JSON FILE TO DOWNLOAD</button><p id='m'></p>")
 ```
+
+> Beta 1.5: the stand-in has a captcha image, a cookie list, counters and one fictional taxpayer, ANGU MARK COMPANY.
 
 **How it works, part by part:**
 1. `PORT, SRC = int(sys.argv[1]), sys.argv[2]` — port number and the sample JSON path from the command line.
@@ -1711,7 +1729,7 @@ G1 = page("<h2>GSTR-1 download</h2><button onclick=\"document.getElementById('m'
      else                       ──► 404
 ```
 
-**Code (verbatim, lines 32–67 of prototype/tests/fakeportal.py):**
+**Code (verbatim, lines 37–91 of prototype/tests/fakeportal.py):**
 
 ```python
 class H(BaseHTTPRequestHandler):
@@ -1727,9 +1745,28 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        p = self.path.split("?")[0]
+        n = int(self.headers.get("Content-Length", 0))
+        body = json.loads(self.rfile.read(n) or b"{}")
+        if p == "/services/api/search/taxpayerDetails":
+            STATS["search"] += 1
+            sid = [c.strip() for c in (self.headers.get("Cookie") or "").split(";") if c.strip().startswith("sid=")]
+            ok = bool(sid) and sid[0][4:] in COOKIES and body.get("captcha") == "AB12C"
+            self.send(json.dumps(TAXPAYERS.get(body.get("gstin"), {"message": "No taxpayer found"}) if ok else {"message": "Invalid Captcha"}).encode(), "application/json")
+        else:
+            self.send_response(404)
+            self.end_headers()
+
     def do_GET(self):
         p = self.path.split("?")[0]
-        if p == "/services/login":
+        if p == "/services/captcha":
+            STATS["captcha"] += 1
+            sid = secrets.token_hex(6); COOKIES.add(sid)
+            self.send(PNG, "image/png", {"Set-Cookie": f"sid={sid}; Path=/"})
+        elif p == "/stats":
+            self.send(json.dumps(STATS).encode(), "application/json")
+        elif p == "/services/login":
             self.send(LOGIN)
         elif p == "/captcha.svg":
             self.send(CAPTCHA.encode(), "image/svg+xml")
@@ -1751,6 +1788,8 @@ class H(BaseHTTPRequestHandler):
 
 ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
 ```
+
+> Beta 1.5: `do_POST` answers the GSTIN search only when the cookie and the captcha (`AB12C`) are right. `GET /services/captcha` issues the cookie. `GET /stats` gives the counters.
 
 **How it works, part by part:**
 1. `class H(BaseHTTPRequestHandler):` — the same pattern as the other stand-ins, here imported by name (`from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer`).
@@ -2162,7 +2201,7 @@ allitems=[i for _,its in AREAS for i in its]; tb,tp,tn=counts(allitems)
 
 ```python
 md=[]
-md.append("# 07 · Build status at version 0.5.0 beta 1\n")
+md.append("# 07 · Build status at version 0.5.0 beta 1.5\n")
 md.append("Status date: 17-12-2026. Branch `claude/stoic-sagan-4bo00z`. Measured against the v1.0 plan in [01](01_Evaluation_and_Build_Plan.md), with the v2 items in [05](05_Tally_Integration_v2.md) and [06](06_Internal_Agent_Framework.md).\n")
 md.append("## 1. Answer first\n")
 md.append(f"All four modules work end to end at their core: import, check, post and report. Of {len(allitems)} plan items, **{tb} are built, {tp} are partial and {tn} {"is" if tn==1 else "are"} not started**. Version 0.5.0 beta 1 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.\n")
@@ -2172,6 +2211,8 @@ for a,its in AREAS:
     b,p,n=counts(its); md.append(f"| {a} | {b} | {p} | {n} |")
 md.append(f"| **Total** | **{tb}** | **{tp}** | **{tn}** |\n")
 ```
+
+> Beta 1.5: the status page heading names version 0.5.0 beta 1.5.
 
 **Code (verbatim, lines 106–119 of docs/guide_src/status.py):**
 
@@ -2371,10 +2412,12 @@ const SHOTS = process.argv[2] || '';
     const title = await p.$eval('.main', m => m.innerText.slice(0, 60)).catch(() => '');
     const bad = await p.$eval('.main', m => { const e = m.querySelector('.msg.err'); return e && m.querySelector('.pagebody') && m.querySelectorAll('.pagebody > *').length === 1 ? e.innerText : ''; }).catch(() => '');
     if (!title.trim()) errs.push(`${id}: empty screen`); else if (bad) errs.push(`${id}: screen failed: ${bad}`); else ok++;
-    if (SHOTS && ['C1', 'C2', 'C3', 'B1', 'B2', 'Q1', 'B4', 'L2', 'L5', 'P5', 'S5', 'R11', 'R12', 'R13', 'R14', 'R15'].includes(id))
+    if (SHOTS && ['C1', 'C2', 'C3', 'B1', 'B2', 'Q1', 'B4', 'L2', 'L5', 'L6', 'P5', 'S5', 'R11', 'R12', 'R13', 'R14', 'R15'].includes(id))
       await p.screenshot({ path: `${SHOTS}/app_${id}.png` });
   }
 ```
+
+> Beta 1.5: the screenshot list has L6.
 
 **How it works, part by part:**
 1. `const { chromium } = require('playwright');` — destructuring: take the `chromium` property from the library object.
@@ -2405,7 +2448,7 @@ const SHOTS = process.argv[2] || '';
       ──► route "browser" shows the portal form ──► back to manual ──► switch off again
 ```
 
-**Code (verbatim, lines 27–60 of prototype/tests/ui_test.js):**
+**Code (verbatim, lines 27–55 of prototype/tests/ui_test.js):**
 
 ```javascript
   // A few v3 actions that need no outside service.
@@ -2427,22 +2470,19 @@ const SHOTS = process.argv[2] || '';
     else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_B1_split.png` });
     const cancel = await p.$('.dlg .ft button'); if (cancel) await cancel.click();
   }
-  // S1: office switch on (terms + reference), route to the automated session, then off again.
-  await p.click('.ri[data-go="S1"]'); await p.waitForTimeout(500);
-  if (!(await p.$('#rseg button[data-r="browser"][disabled]'))) errs.push('S1: automated route should be disabled while the switch is off');
-  await p.click('#ofs'); await p.waitForTimeout(300);
-  if (!(await p.$('.dlg #ofa'))) errs.push('S1: switch dialog did not open');
+  // Chain C1: Run chain in B1 opens a result dialog that ends at the Gate; close it. L6 lists the chain with its run button.
+  if (!(await p.$('#chn'))) errs.push('B1: Run chain button missing');
   else {
-    await p.check('.dlg #ofa'); await p.fill('.dlg [data-f="ref"]', 'Letter 12/2026 dated 01-12-2026');
-    await p.click('.dlg .ft button.pri'); await p.waitForTimeout(700);
-    await p.click('#rseg button[data-r="browser"]'); await p.waitForTimeout(700);
-    if (!(await p.$('#pgo'))) errs.push('S1: portal session form not shown for the automated route');
-    else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_S1_portal.png` });
-    await p.click('#rseg button[data-r="manual"]'); await p.waitForTimeout(600);
-    await p.click('#ofs'); await p.waitForTimeout(600);
-    if (!(await p.$('#rseg button[data-r="browser"][disabled]'))) errs.push('S1: switch did not turn off');
+    await p.click('#chn'); await p.waitForTimeout(2500);
+    const ct = await p.$eval('.dlg', d => d.innerText).catch(() => '');
+    if (!/Gate/.test(ct)) errs.push('B1: Run chain gave no result dialog with the Gate step');
+    else if (SHOTS) await p.screenshot({ path: `${SHOTS}/app_B1_chain.png` });
+    const cc = await p.$('.dlg .ft button'); if (cc) await cc.click();
+    await p.waitForTimeout(500);
   }
 ```
+
+> Beta 1.5: the walk clicks Run chain in B1, checks that the dialog shows the Gate step, closes it, then checks the L6 run button.
 
 **How it works, part by part:**
 1. `await p.$$eval('[data-rs]', x => x.length)` — counts matching elements. `if (bk < 1) errs.push(...)` — fewer than one means "no backup listed".
@@ -2472,7 +2512,7 @@ const SHOTS = process.argv[2] || '';
   C3: books and masters panels exist ──► close browser ──► print totals ──► exit 0/1
 ```
 
-**Code (verbatim, lines 61–98 of prototype/tests/ui_test.js):**
+**Code (verbatim, lines 73–110 of prototype/tests/ui_test.js):**
 
 ```javascript
   // 0.5: rate-wise map, bulk proposals, global rule, live ledger suggestions, masters plan

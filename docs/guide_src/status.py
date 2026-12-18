@@ -56,7 +56,7 @@ AREAS = [
   ("Statement import: CSV, XLS, XLSX with header detection", B, ""),
   ("Balance continuity, swapped-column detection, repeated rows across imports", B, ""),
   ("Opening and closing balances; R10 Receipts & Payments with bank reconciliation", B, ""),
-  ("Classification: rule, memory, library, Suspense; B2 groups", B, "0.5.0 beta 1: filter on every list, bulk set, rule from filter with automatic code U0001; new ledger from a Suspense group"),
+  ("Classification: rule, memory, library, Suspense; B2 groups", B, "Beta 1.5: chain C1 with an orchestrator and nine agents (L6), agent trust learned from corrections, cross-client votes kept on this PC, Audit agent against duplicate ledgers, GSTIN names, DPDP erasure (doc 13). 0.5.0 beta 1: filter on every list, bulk set, rule from filter with automatic code U0001; new ledger from a Suspense group"),
   ("Bank statement profiles learned from clean reads (CB_BKST_V1)", B, "New in 0.5.0 beta 1: bank from the heading lines only; same layout recognised; new layout gets the next version"),
   ("Client query pack: replies to ledger suggestions", B, "New in 0.5.0 beta 1: suggestion from the client's words, person accepts or overrides; applies to the row or the whole Suspense group"),
   ("PDF statements, password-protected PDFs, OCR", B, "New in 0.4.0: ocrs engine on the PC for scanned PDFs, PNG and JPEG"),
@@ -94,7 +94,7 @@ import json, sys, collections
 def counts(items): c=collections.Counter(s for _,s,_ in items); return c[B],c[P],c[N]
 allitems=[i for _,its in AREAS for i in its]; tb,tp,tn=counts(allitems)
 md=[]
-md.append("# 07 · Build status at version 0.5.0 beta 1\n")
+md.append("# 07 · Build status at version 0.5.0 beta 1.5\n")
 md.append("Status date: 17-12-2026. Branch `claude/stoic-sagan-4bo00z`. Measured against the v1.0 plan in [01](01_Evaluation_and_Build_Plan.md), with the v2 items in [05](05_Tally_Integration_v2.md) and [06](06_Internal_Agent_Framework.md).\n")
 md.append("## 1. Answer first\n")
 md.append(f"All four modules work end to end at their core: import, check, post and report. Of {len(allitems)} plan items, **{tb} are built, {tp} are partial and {tn} {"is" if tn==1 else "are"} not started**. Version 0.5.0 beta 1 is a Stage 1 build for internal firm use, as agreed. It is not yet a v1.0 release.\n")

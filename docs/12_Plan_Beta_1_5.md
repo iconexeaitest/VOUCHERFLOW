@@ -1,6 +1,6 @@
 # 12 · Plan for Beta 1.5: automatic worker chains
 
-Status date: 17-12-2026. Starts from 0.5.0 beta 1 (branch `claude/stoic-sagan-4bo00z`). Beta 1.5 has two inputs: this plan, and the bugs and results from your live test of beta 1. Fix the live-test bugs first. Then build the chains in the order of §4.
+Status date: 17-12-2026; progress 18-12-2026: C1 built (see doc 13). Starts from 0.5.0 beta 1 (branch `claude/stoic-sagan-4bo00z`). Beta 1.5 has two inputs: this plan, and the bugs and results from your live test of beta 1. Fix the live-test bugs first. Then build the chains in the order of §4.
 
 ## 1. Answer first
 
@@ -39,7 +39,7 @@ Doc 06 also lists F2 (features beyond words) and F5 (learning from P1, P2 and P3
 | Order | Item | Why this order | Size |
 |---|---|---|---|
 | 0 | Fixes from your live test of beta 1 | Real books first | depends on findings |
-| 1 | C1 bank chain: router, evaluator, votes, budget, S4 switches, R9 entry | The core of the agent framework; every other chain reuses it | Large |
+| 1 | C1 bank chain: router, evaluator, votes, budget, switches (L6), R9 entry. **Built** (doc 13). Also built at the user's request: Audit agent (no duplicate ledgers), GSTIN names, status dots, DPDP erasure | The core of the agent framework; every other chain reuses it | Large |
 | 2 | C7 post and verify | Most risk to the books; the parts exist | Medium |
 | 3 | C2 intake with automatic inbox watching | Feeds C1; closes an open item | Medium |
 | 4 | C3 and C4 Suspense ↔ client | Biggest manual saving after C1 | Medium |

@@ -1,4 +1,4 @@
-# 07 · Build status at version 0.5.0 beta 1
+# 07 · Build status at version 0.5.0 beta 1.5
 
 Status date: 17-12-2026. Branch `claude/stoic-sagan-4bo00z`. Measured against the v1.0 plan in [01](01_Evaluation_and_Build_Plan.md), with the v2 items in [05](05_Tally_Integration_v2.md) and [06](06_Internal_Agent_Framework.md).
 
@@ -96,7 +96,7 @@ Two facts limit what 0.5.0 beta 1 proves:
 | Statement import: CSV, XLS, XLSX with header detection | Built |  |
 | Balance continuity, swapped-column detection, repeated rows across imports | Built |  |
 | Opening and closing balances; R10 Receipts & Payments with bank reconciliation | Built |  |
-| Classification: rule, memory, library, Suspense; B2 groups | Built | 0.5.0 beta 1: filter on every list, bulk set, rule from filter with automatic code U0001; new ledger from a Suspense group |
+| Classification: rule, memory, library, Suspense; B2 groups | Built | Beta 1.5: chain C1 with an orchestrator and nine agents (L6), agent trust learned from corrections, cross-client votes kept on this PC, Audit agent against duplicate ledgers, GSTIN names, DPDP erasure (doc 13). 0.5.0 beta 1: filter on every list, bulk set, rule from filter with automatic code U0001; new ledger from a Suspense group |
 | Bank statement profiles learned from clean reads (CB_BKST_V1) | Built | New in 0.5.0 beta 1: bank from the heading lines only; same layout recognised; new layout gets the next version |
 | Client query pack: replies to ledger suggestions | Built | New in 0.5.0 beta 1: suggestion from the client's words, person accepts or overrides; applies to the row or the whole Suspense group |
 | PDF statements, password-protected PDFs, OCR | Built | New in 0.4.0: ocrs engine on the PC for scanned PDFs, PNG and JPEG |

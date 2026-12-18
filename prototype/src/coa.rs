@@ -52,7 +52,8 @@ pub fn lookup(name: &str) -> Option<(&'static str, &'static str, &'static str)> 
 }
 
 /// Keywords too general to point at one ledger from a bank narration.
-const WEAK: &[&str] = &["SALES", "PURCHASE", "BILL", "INVOICE", "GST SALES", "EXPORT", "SEZ", "PAYMENT", "TRANSFER", "CHARGES", "INCOME", "EXPENSE", "EXPENSES"];
+const WEAK: &[&str] = &["SALES", "PURCHASE", "BILL", "INVOICE", "GST SALES", "EXPORT", "SEZ", "PAYMENT", "TRANSFER", "CHARGES", "INCOME", "EXPENSE", "EXPENSES", "NEFT", "RTGS", "IMPS", "UPI", "NACH", "ACH", "ECS", "CHQ", "CHEQUE", "CLG", "MMT", "INB", "TRF"];
+// Payment channels name how money moved, not what it was for: they never pick a ledger.
 
 /// Best library ledger for a bank narration, by keyword (longest keyword wins). Sales and purchase
 /// ledgers are skipped: a bank row never decides a GST rate. Returns (ledger, keyword).

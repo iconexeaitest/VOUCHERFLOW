@@ -23,6 +23,12 @@ CREATE TABLE IF NOT EXISTS gmap(
 CREATE TABLE IF NOT EXISTS bprof(
   id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, bank TEXT NOT NULL, kind TEXT NOT NULL, fingerprint TEXT NOT NULL,
   rows INTEGER, uses INTEGER NOT NULL DEFAULT 1, first_file TEXT, created TEXT, last_used TEXT);
+CREATE TABLE IF NOT EXISTS gname(
+  gstin TEXT PRIMARY KEY, legal TEXT, trade TEXT, status TEXT, constitution TEXT, reg_date TEXT, cancel_date TEXT,
+  taxpayer_type TEXT, jurisdiction TEXT, source TEXT, fetched TEXT);
+CREATE TABLE IF NOT EXISTS gseen(
+  key TEXT NOT NULL, direction TEXT NOT NULL, client TEXT NOT NULL, ledger TEXT NOT NULL, vtype TEXT NOT NULL,
+  n INTEGER NOT NULL, updated TEXT, PRIMARY KEY(key, direction, client));
 CREATE TABLE IF NOT EXISTS glog(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 ";
 
@@ -281,4 +287,98 @@ mod tests {
         assert_eq!(fingerprint("Account 1234\nTxn Date | Value Date | Description | Debit | Credit | Balance\n01-04-2026 ..."), "TXN DATE VALUE DATE DESCRIPTION DEBIT CREDIT BALANCE");
         assert_eq!(fingerprint("no headings here"), "");
     }
+}
+
+// ------------------------------------------------------------------ cross-client learning (Beta 1.5)
+// Each client contributes what a person decided: for one counterparty key and side, the ledger a person chose
+// at least twice with 80% agreement. Party ledgers (names from the client's documents) are left out, so no
+// client's customer or vendor list is shared. The store never leaves this PC. A client is held by a tag
+// (a hash of its workspace file name), never by its name, and its rows go when the client is erased.
+
+/// The tag that stands for a client in the firm store.
+pub fn client_tag(file: &str) -> String {
+    db::sha256_hex(format!("vf-client:{file}").as_bytes())[..16].to_string()
+}
+
+/// Copies this client's person-made decisions into the firm store. Returns the number of patterns sent.
+pub fn harvest(c: &Connection, file: &str) -> Result<i64, String> {
+    let tag = client_tag(file);
+    let rows = qj(c, "SELECT narr, debit, ledger, vtype FROM bank WHERE basis='User' AND ledger NOT IN ('Suspense','(Split)') AND ledger NOT IN (SELECT party FROM doc WHERE COALESCE(party,'')<>'')", &[])?;
+    let mut agg: std::collections::HashMap<(String, String), Vec<(String, String)>> = Default::default();
+    for r in &rows {
+        let k = crate::classify::memory_key(&s(r, "narr"));
+        if k.is_empty() {
+            continue;
+        }
+        let dir = if i(r, "debit") > 0 { "Dr" } else { "Cr" };
+        agg.entry((k, dir.into())).or_default().push((s(r, "ledger"), s(r, "vtype")));
+    }
+    let f = open()?;
+    f.execute("DELETE FROM gseen WHERE client=?1", [&tag]).map_err(es)?;
+    let mut n = 0;
+    for ((k, dir), v) in agg {
+        let mut count: std::collections::HashMap<String, (usize, String)> = Default::default();
+        for (l, vt) in &v {
+            let e = count.entry(l.clone()).or_insert((0, vt.clone()));
+            e.0 += 1;
+        }
+        let (led, (cnt, vt)) = count.into_iter().max_by_key(|x| x.1 .0).unwrap();
+        if cnt >= 2 && cnt * 5 >= v.len() * 4 {
+            f.execute("INSERT INTO gseen(key,direction,client,ledger,vtype,n,updated) VALUES(?1,?2,?3,?4,?5,?6,?7)", params![k, dir, tag, led, vt, cnt as i64, db::now()]).map_err(es)?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+/// What other clients decided for this counterparty key and side: (ledger, voucher type, clients agreeing,
+/// clients with the key). Only an answer that two or more other clients agree on, at 75% or more, counts.
+pub fn firm_vote(f: &Connection, key: &str, dir: &str, own_tag: &str) -> Option<(String, String, i64, i64)> {
+    let v = qj(f, "SELECT ledger, MAX(vtype) vtype, COUNT(*) n FROM gseen WHERE key=?1 AND direction=?2 AND client<>?3 GROUP BY UPPER(ledger) ORDER BY n DESC", &[&key, &dir, &own_tag]).ok()?;
+    let total: i64 = v.iter().map(|x| i(x, "n")).sum();
+    let top = v.first()?;
+    let n = i(top, "n");
+    (n >= 2 && n * 4 >= total * 3).then(|| (s(top, "ledger"), s(top, "vtype"), n, total))
+}
+
+/// Keys that three or more clients agree on become global-rule proposals, switched OFF. A person reads them in
+/// L5 and switches on the ones to keep. Returns how many new proposals were made.
+pub fn promote(app: &App) -> Result<i64, String> {
+    let f = open()?;
+    let mut made = 0;
+    for r in qj(&f, "SELECT key, direction, ledger, MAX(vtype) vtype, COUNT(*) n FROM gseen GROUP BY key, direction, UPPER(ledger) HAVING n>=3", &[])? {
+        let (k, dir) = (s(&r, "key"), s(&r, "direction"));
+        let others: i64 = f.query_row("SELECT COUNT(*) FROM gseen WHERE key=?1 AND direction=?2 AND UPPER(ledger)<>UPPER(?3)", params![k, dir, s(&r, "ledger")], |x| x.get(0)).map_err(es)?;
+        if others * 4 > i(&r, "n") {
+            continue;
+        }
+        let have: i64 = f.query_row("SELECT COUNT(*) FROM grule WHERE UPPER(pattern)=UPPER(?1) AND direction=?2", params![k, dir], |x| x.get(0)).map_err(es)?;
+        if have > 0 {
+            continue;
+        }
+        f.execute("INSERT INTO grule(pattern,ledger,vtype,direction,priority,active,origin,note,author,source_client,created,updated) VALUES(?1,?2,?3,?4,150,0,'cross-client',?5,?6,'',?7,?7)",
+            params![k, s(&r, "ledger"), s(&r, "vtype"), dir, format!("{} clients agree; switched off until a person switches it on", i(&r, "n")), app.actor, db::now()]).map_err(es)?;
+        made += 1;
+    }
+    if made > 0 {
+        log(app, &f, "grule.crossclient", &format!("{made} cross-client pattern(s) proposed as global rules (off)"))?;
+    }
+    Ok(made)
+}
+
+/// DPDP erasure: removes a client's contributions from the firm store and its name from the firm log.
+pub fn erase_client(file: &str, name: &str) -> Result<i64, String> {
+    let f = open()?;
+    let n = f.execute("DELETE FROM gseen WHERE client=?1", [client_tag(file)]).map_err(es)? as i64;
+    if name.trim().len() >= 2 {
+        f.execute("UPDATE grule SET source_client='' WHERE source_client=?1", [name]).map_err(es)?;
+        f.execute("UPDATE glog SET detail=REPLACE(detail, ?1, '[erased client]') WHERE detail LIKE '%'||?1||'%'", [name]).map_err(es)?;
+    }
+    f.execute("UPDATE glog SET detail=REPLACE(detail, ?1, '[erased client]') WHERE detail LIKE '%'||?1||'%'", [file]).map_err(es)?;
+    Ok(n)
+}
+
+pub fn glog_add(actor: &str, action: &str, detail: &str) -> Result<(), String> {
+    open()?.execute("INSERT INTO glog(ts,actor,action,detail) VALUES(?1,?2,?3,?4)", params![db::now(), actor, action, detail]).map_err(es)?;
+    Ok(())
 }
