@@ -5,6 +5,7 @@ An auditor's posting and reconciliation desk for TallyPrime and Zoho Books. Rust
 | Where | What |
 |---|---|
 | `prototype/` | Source, tests, installer script. See `prototype/README.md` to run and build. |
+| `installer/` | Windows x64 builds for testing, one folder per version, with checksums. Start at `installer/README.md`. |
 | `docs/VoucherFlow_Guide.html` | Visual guide: workflow, mechanisms, help topics, build status. |
 | `docs/07_Build_Status.md` | Status at version 0.5.0 beta 1.5 against the v1.0 plan. |
 | `docs/09_Development_Handoff.md` | Handoff note: versions, layout, commands, open items, standing rules. |
@@ -17,4 +18,4 @@ An auditor's posting and reconciliation desk for TallyPrime and Zoho Books. Rust
 
 **Scope.** VoucherFlow is accounting middleware: it prepares, checks and posts entries, and a person decides before anything reaches the books. It does not post by itself, settle bills against invoices, post reverse-charge vouchers, or file returns. Help topic H1 "What VoucherFlow does, and does not do" lists the details.
 
-MIT licence.
+MIT licence: see `LICENSE`.
