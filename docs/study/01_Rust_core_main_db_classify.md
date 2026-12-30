@@ -4646,7 +4646,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
 - Adding a format means a new arm here and a new `Out` content type; `pdf.rs` and `report.rs` are in another study part.
 
 
-### prototype/src/main.rs: route: quit and the fall-through arms (lines 2001–2016)
+### prototype/src/main.rs: route: quit and the fall-through arms (lines 2020–2079)
 
 **Purpose:** `// end the session cleanly, and pass unknown paths to the other route modules`
 
@@ -4657,7 +4657,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
  v5::handles(path) ──► v5::route          else ──► v3::route
 ```
 
-**Code (verbatim, lines 2020–2058 of prototype/src/main.rs):**
+**Code (verbatim, lines 2020–2079 of prototype/src/main.rs):**
 
 ```rust
         ("POST", "/api/quit") => {
@@ -4693,6 +4693,27 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             ok(gstin::answer(app, &s(&b, "gstin"), &s(&b, "captcha"))?)
         }
         ("POST", "/api/gstin/collect") => ok(gstin::collect(app)?),
+        ("POST", "/api/gstin/paste") => {
+            let b = bj()?;
+            ok(gstin::paste(app, &s(&b, "gstin"), &s(&b, "text"), &s(&b, "source"))?)
+        }
+        ("POST", "/api/open_url") => {
+            // Opens an allowed web page in the PC's own browser (the GSTIN search helper). Only the URLs set in
+            // gstin_search.json are allowed, so a page cannot ask VoucherFlow to open anything else.
+            let b = bj()?;
+            let cf = gstin::cfg(&app.dir);
+            let want = s(&b, "url");
+            let allowed: Vec<String> = ["tally_lookup_url", "public_page_url"].iter().map(|k| s(&cf, k)).filter(|u| u.starts_with("https://")).collect();
+            if !allowed.contains(&want) {
+                return Err("That address is not on the allowed list (gstin_search.json)".into());
+            }
+            #[cfg(windows)]
+            std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &want]).spawn().map_err(es)?;
+            #[cfg(not(windows))]
+            return Err(format!("Open {want} in your browser (the system browser opens from here on Windows only)"));
+            #[cfg(windows)]
+            ok(json!({"opened": want}))
+        }
         ("GET", "/api/client/erase") => ok(erase::preview(app, q.get("file").map(|x| x.as_str()).unwrap_or(""))?),
         ("POST", "/api/client/erase") => ok(erase::erase(app, &bj()?)?),
         _ if v5::handles(path) => v5::route(app, method, path, q, body),
@@ -4701,12 +4722,15 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
 }
 ```
 
-> Beta 1.5: new routes for chains (`/api/chain`), the Audit agent (`/api/audit/names`), GSTIN names (`/api/gstin`) and client erasure (`/api/client/erase`).
+> Beta 1.5: new routes for chains (`/api/chain`), the Audit agent (`/api/audit/names`), GSTIN names (`/api/gstin`, now with `/api/gstin/paste` and `/api/open_url`) and client erasure (`/api/client/erase`).
 
 **How it works, part by part:**
 1. `std::thread::spawn(|| { sleep(300ms); std::process::exit(0); });` — start a second thread so the reply can be sent before the program ends. `|| { … }` is a closure with no parameters.
 2. `_ if path.starts_with("/api/route") || … => portal::route(app, method, path, body),` — a match arm with `_` and a condition: any pair, if the condition holds.
 3. The final `_ => v3::route(…)` is the default; because it is last, the compiler needs no other arm.
+4. `("POST", "/api/gstin/paste")` — passes the GSTIN, the pasted text and the source name to `gstin::paste`.
+5. `("POST", "/api/open_url")` — opens a web page in the PC's browser. `allowed` holds only the two addresses from `gstin::cfg` that start with `https://`. Any other address is refused.
+6. `#[cfg(windows)]` — this line is compiled only on Windows. `rundll32` opens the default browser. On other systems (`#[cfg(not(windows))]`) the route returns a message with the address.
 
 **To change it safely:**
 - Order matters: a new path added in `v5.rs` must be recognised by `v5::handles`, or it ends in `v3::route`.
@@ -4723,7 +4747,7 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
  three earlier corrections ──► learn() ──► recon_run()
 ```
 
-**Code (verbatim, lines 2060–2099 of prototype/src/main.rs):**
+**Code (verbatim, lines 2081–2120 of prototype/src/main.rs):**
 
 ```rust
 // ------------------------------------------------------------------ demo workspace
@@ -4790,7 +4814,7 @@ fn demo(app: &mut App) -> Result<Value, String> {
  ct_eq: equal length, and OR together the XOR of every byte pair ──► 0 means equal
 ```
 
-**Code (verbatim, lines 2101–2138 of prototype/src/main.rs):**
+**Code (verbatim, lines 2122–2159 of prototype/src/main.rs):**
 
 ```rust
 // ------------------------------------------------------------------ server
@@ -4861,7 +4885,7 @@ fn ct_eq(a: &str, b: &str) -> bool {
         else ──► old folder
 ```
 
-**Code (verbatim, lines 2140–2172 of prototype/src/main.rs):**
+**Code (verbatim, lines 2161–2193 of prototype/src/main.rs):**
 
 ```rust
 /// `VoucherFlow.json` next to the program: {"data_dir": "<any folder the user pasted>"}.
@@ -4924,7 +4948,7 @@ fn data_dir() -> PathBuf {
  other systems ──► xdg-open <url>
 ```
 
-**Code (verbatim, lines 2174–2199 of prototype/src/main.rs):**
+**Code (verbatim, lines 2195–2220 of prototype/src/main.rs):**
 
 ```rust
 fn open_window(url: &str) {
@@ -4977,7 +5001,7 @@ fn open_window(url: &str) {
  else make 32 random bytes ──► 64 hex characters ──► store (Credential Manager / .dbkey file) ──► return
 ```
 
-**Code (verbatim, lines 2201–2222 of prototype/src/main.rs):**
+**Code (verbatim, lines 2222–2243 of prototype/src/main.rs):**
 
 ```rust
 /// The workspace key for this Windows user: read from Credential Manager, or made once and stored there.
@@ -5027,7 +5051,7 @@ fn machine_key(dir: &Path) -> String {
  write instance.json {port, token, pid} ──► App ──► reopen last client ──► print the address
 ```
 
-**Code (verbatim, lines 2224–2258 of prototype/src/main.rs):**
+**Code (verbatim, lines 2245–2279 of prototype/src/main.rs):**
 
 ```rust
 fn main() {
@@ -5096,7 +5120,7 @@ fn main() {
    read body (at most 41 MB)
 ```
 
-**Code (verbatim, lines 2259–2304 of prototype/src/main.rs):**
+**Code (verbatim, lines 2280–2325 of prototype/src/main.rs):**
 
 ```rust
     println!("Keep this window open while you work. Close it (or use Quit in the app) to stop.");
@@ -5175,7 +5199,7 @@ fn main() {
  else: open Edge/browser, serve on this thread
 ```
 
-**Code (verbatim, lines 2305–2325 of prototype/src/main.rs):**
+**Code (verbatim, lines 2326–2346 of prototype/src/main.rs):**
 
 ```rust
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| route(&mut app, &method, &path, &q, &body)));
@@ -5222,7 +5246,7 @@ fn main() {
  shell::run: Tauri builder ──► window "VoucherFlow" 1440×900 (min 1024×640), centred, drag-and-drop kept ──► run
 ```
 
-**Code (verbatim, lines 2327–2360 of prototype/src/main.rs):**
+**Code (verbatim, lines 2348–2381 of prototype/src/main.rs):**
 
 ```rust
 /// Show the app: the Tauri window on Windows (WebView2), else an Edge app window or the browser.

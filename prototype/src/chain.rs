@@ -227,6 +227,7 @@ fn books_by_norm(list: &[(String, String)]) -> HashMap<String, String> {
 pub fn audit_names(app: &App, apply: bool) -> Result<Value, String> {
     let c = app.c()?;
     let (_, list) = coa::books_list(c);
+    let books_gst = crate::masters::books_gstins(c);
     let by_norm = books_by_norm(&list);
     let exact: std::collections::HashSet<String> = list.iter().map(|x| x.0.to_uppercase()).collect();
     let mut found: Vec<Value> = vec![];
@@ -238,6 +239,11 @@ pub fn audit_names(app: &App, apply: bool) -> Result<Value, String> {
             continue;
         }
         let mut hit = by_norm.get(&norm_name(&n)).map(|b| (b.clone(), "same name, other spelling".to_string()));
+        if hit.is_none() && !g.is_empty() {
+            if let Some(b) = books_gst.get(&g.to_uppercase()) {
+                hit = Some((b.clone(), format!("GSTIN {g}: ledger in the books")));
+            }
+        }
         if hit.is_none() && !g.is_empty() {
             if let Some(rec) = crate::gstin::cached(&g) {
                 for k in ["legal", "trade"] {

@@ -2330,11 +2330,12 @@ fn decode(doc: &lopdf::Document, s: &lopdf::Stream) -> Result<Option<image::Dyna
 | `Resp`, `decode`, `host_allowed`, `utf16le` | 363–394 | Response record, byte decoding, host rule, UTF-16 body |
 | `post_raw` | 396–410 | HTTP POST to Tally |
 | `tag_num`, `parse_resp` | 412–427 | Read counts and line errors from Tally's answer |
-| `collection_req`, `companies`, `ledgers` | 429–455 | Ask Tally for company and ledger lists |
-| `TallyVch` (+ `impl`) | 457–474 | A voucher as Tally holds it |
-| `vouchers_req`, `amt_tally` | 476–489 | Request for vouchers in a date range |
-| `parse_vouchers`, `vouchers`, `find_voucher` | 491–525 | Read back and match vouchers |
-| `mod tests` | 527–664 | Balance, sign, golden XML, host and UTF-16 tests |
+| `collection_req`, `companies`, `ledgers` | 429–456 | Ask Tally for company and ledger lists |
+| `ledger_gstin` | 458–464 | Read the GSTIN from one ledger's XML (Part 8) |
+| `TallyVch` (+ `impl`) | 466–483 | A voucher as Tally holds it |
+| `vouchers_req`, `amt_tally` | 485–498 | Request for vouchers in a date range |
+| `parse_vouchers`, `vouchers`, `find_voucher` | 500–534 | Read back and match vouchers |
+| `mod tests` | 536–673 | Balance, sign, golden XML, host and UTF-16 tests |
 
 ### prototype/src/tally.rs: xe, unxe, money (lines 10–22)
 
@@ -3043,7 +3044,7 @@ pub fn post_raw(host: &str, port: &str, body: &str, timeout_s: u64, utf16: bool)
 - Test `host_check_is_strict` and `utf16_body_has_bom_and_round_trips` cover the two safety-relevant parts.
 - Do not widen `host_allowed` to names. A name can resolve to any address.
 
-### prototype/src/tally.rs: tag_num, parse_resp, collection_req, companies, ledgers (lines 412–455)
+### prototype/src/tally.rs: tag_num, parse_resp, collection_req, companies, ledgers (lines 412–456)
 
 **Purpose:** `// read Tally's answer to an import, and ask Tally for its company and ledger lists`
 
@@ -3051,10 +3052,10 @@ pub fn post_raw(host: &str, port: &str, body: &str, timeout_s: u64, utf16: bool)
 ```text
  answer text ──► CREATED, ALTERED, ERRORS, EXCEPTIONS numbers + every LINEERROR text (unescaped, joined "; ")
  collection request: ENVELOPE (Export, Type Collection, ID) + TDL COLLECTION (type, fields to fetch)
- companies ──► <COMPANY NAME="..."> list         ledgers ──► (<LEDGER NAME="..."> , <PARENT>) pairs
+ companies ──► <COMPANY NAME="..."> list         ledgers ──► (<LEDGER NAME="...">, <PARENT>, GSTIN)
 ```
 
-**Code (verbatim, lines 412–455 of prototype/src/tally.rs):**
+**Code (verbatim, lines 412–456 of prototype/src/tally.rs):**
 
 ```rust
 fn tag_num(s: &str, tag: &str) -> i64 {
@@ -3089,15 +3090,16 @@ pub fn companies(host: &str, port: &str, utf16: bool) -> Result<Vec<String>, Str
     Ok(v)
 }
 
-pub fn ledgers(host: &str, port: &str, company: &str, utf16: bool) -> Result<Vec<(String, String)>, String> {
-    let raw = post_raw(host, port, &collection_req("VFLedgers", "Ledger", "NAME,PARENT", company), 60, utf16)?;
+/// Ledgers in the company: (name, parent group, GSTIN). The GSTIN is empty for a ledger without one.
+pub fn ledgers(host: &str, port: &str, company: &str, utf16: bool) -> Result<Vec<(String, String, String)>, String> {
+    let raw = post_raw(host, port, &collection_req("VFLedgers", "Ledger", "NAME,PARENT,PARTYGSTIN,GSTREGISTRATIONNUMBER,LEDGSTREGDETAILS.LIST", company), 60, utf16)?;
     let re = Regex::new(r#"(?s)<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>"#).unwrap();
     let pr = Regex::new(r"<PARENT[^>]*>([^<]*)</PARENT>").unwrap();
     Ok(re
         .captures_iter(&raw)
         .map(|c| {
             let parent = pr.captures(&c[2]).map(|p| unxe(&p[1])).unwrap_or_default();
-            (unxe(&c[1]), parent)
+            (unxe(&c[1]), parent, ledger_gstin(&c[2]))
         })
         .collect())
 }
@@ -3108,12 +3110,12 @@ pub fn ledgers(host: &str, port: &str, company: &str, utf16: bool) -> Result<Vec
 2. `parse_resp` — Tally answers an import with `<CREATED>`, `<ALTERED>`, `<ERRORS>`, `<EXCEPTIONS>`. `(?s)<LINEERROR>(.*?)</LINEERROR>` uses `(?s)` so `.` matches line breaks and `.*?` takes the shortest match. Messages such as `Ledger &apos;X&apos; does not exist!` are unescaped with `unxe`. `raw.chars().take(2000).collect()` keeps a short copy.
 3. `collection_req` — an `Export` request of type `Collection`. Inside `TDL` (Tally's own definition language) it defines a collection with `<TYPE>` (Company, Ledger) and `<FETCH>` (fields). `$$SysName:XML` asks for XML output. The `{comp}` part is blank when no company is given.
 4. `companies` — fetches company names; `v.dedup()` removes neighbouring repeats.
-5. `ledgers` — the pattern `(?s)<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>` captures the name and the body, then a second pattern finds `<PARENT>` in the body. The result is a list of (ledger name, group) pairs, used to check masters before posting and to feed the learning library.
+5. `ledgers` — the pattern `(?s)<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>` captures the name and the body, then a second pattern finds `<PARENT>` in the body, and `ledger_gstin` reads the GSTIN (Part 8). The request now also fetches `PARTYGSTIN`, `GSTREGISTRATIONNUMBER` and `LEDGSTREGDETAILS.LIST`. The result is a list of (ledger name, group, GSTIN), used to check masters before posting, to feed the learning library and to name documents by GSTIN.
 
 **To change it safely:**
 - Test `response` shows both a clean and a failed answer. Read the first error text on the screen before changing counts.
 
-### prototype/src/tally.rs: TallyVch, vouchers_req, parse_vouchers, vouchers, find_voucher (lines 457–525)
+### prototype/src/tally.rs: TallyVch, vouchers_req, parse_vouchers, vouchers, find_voucher (lines 466–534)
 
 **Purpose:** `// read vouchers back from Tally and match each one to what was posted`
 
@@ -3124,7 +3126,7 @@ pub fn ledgers(host: &str, port: &str, company: &str, utf16: bool) -> Result<Vec
  find_voucher: same date, same type, same debit total, and the same number, reference or narration
 ```
 
-**Code (verbatim, lines 457–525 of prototype/src/tally.rs):**
+**Code (verbatim, lines 466–534 of prototype/src/tally.rs):**
 
 ```rust
 /// A voucher as Tally holds it, read back over XML.
@@ -3210,7 +3212,7 @@ pub fn find_voucher<'a>(list: &'a [TallyVch], v: &Voucher) -> Option<&'a TallyVc
 **To change it safely:**
 - The post-and-verify step relies on `find_voucher`. Test `read_back_parses_collection` builds a voucher, parses a sample Tally answer and finds it.
 
-### prototype/src/tally.rs: tests (lines 527–664)
+### prototype/src/tally.rs: tests (lines 536–673)
 
 **Purpose:** `// prove the sign rule, balances, round off, refusals, split lines, Tally answers, golden XML, host rule and UTF-16`
 
@@ -3222,7 +3224,7 @@ pub fn find_voucher<'a>(list: &'a [TallyVch], v: &Voucher) -> Option<&'a TallyVc
         party master ─ golden XML files ─ host rule ─ UTF-16 round trip
 ```
 
-**Code (verbatim, lines 527–664 of prototype/src/tally.rs):**
+**Code (verbatim, lines 536–673 of prototype/src/tally.rs):**
 
 ```rust
 #[cfg(test)]

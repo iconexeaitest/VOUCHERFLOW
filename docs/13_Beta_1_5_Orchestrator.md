@@ -67,6 +67,18 @@ Names go into the books as the legal name, or as the trade name if you chose tha
 
 **Not yet proved live:** the public search and the signed-in search URLs and their answer fields. They were tested only against stand-ins. If the portal differs, edit `gstin_search.json`.
 
+### 4a. Added 30-12-2026: GSTIN from the books, and the paste helper
+
+- **Ledgers in the books come first.** The Tally ledger list (S2 fetch, or a masters XML imported in C3) now carries each ledger's GSTIN. VoucherFlow reads it from `PARTYGSTIN`, `GSTREGISTRATIONNUMBER` or `LEDGSTREGDETAILS.LIST/GSTIN`, and keeps only GSTINs with a good check digit. When a GSTR-1 GSTIN matches a ledger, the document takes that ledger's exact name, so no second ledger is created. The Audit agent uses the same match. A GSTIN held by two ledgers is left out, because VoucherFlow cannot tell which one is meant.
+- **Look up and paste (manual).** Each GSTIN still without a name has a **Look up and paste…** button in S1:
+  1. VoucherFlow copies the GSTIN.
+  2. It opens a search page in the PC's own browser: the Tally Solutions GSTIN search, or the portal's public Search Taxpayer page.
+  3. The operator searches there, copies the result, and pastes it back.
+  4. VoucherFlow reads the legal name, trade name, status, constitution and dates. If the paste shows a different GSTIN, it is refused.
+  5. The name goes into the firm name table with its source, for example "pasted from Tally Solutions GSTIN search".
+- **What VoucherFlow does not do.** It never visits or automates the third-party page. The page's own terms apply to the person who uses it. Automated lookups on such a page would need its owner's permission. They would sit behind a switch with a permission reference, the same as the portal session.
+- **Settings.** The page addresses are set in `gstin_search.json` (`tally_lookup_url`, `public_page_url`). `/api/open_url` opens only those addresses.
+
 ## 5. DPDP erasure
 
 **Legal basis:** DPDP Act, 2023 s.8(7) and s.12(3). Erasure is subject to retention under other law, for example books of account under the Companies Act, 2013 s.128(5).

@@ -1145,7 +1145,7 @@ const HELP=[
   <p>Each agent's trust is learned from what you keep or change. Switch a chain on in <span class="ref">L6</span> to run it on every bank import, or click <b>Run chain</b> in <span class="ref">B1</span>.</p>`},
  {id:"gstin",t:"GSTIN names",refs:["S1"],body:`
   <p>GSTR-1 JSON gives the buyer's GSTIN but not the name. VoucherFlow looks in the firm's name table and the client's records first. The rest are listed in <span class="ref">S1</span>.</p>
-  <ul><li><b>Public search</b> (no login): turn it on in S1. Click Search for a GSTIN, read the captcha image, type it. One captcha per search.</li><li><b>Automated portal session</b>: tick "Also search the names". After sign-in there is no captcha. Click "Read names from the session" when it ends.</li><li>A GSTIN that is cancelled or suspended shows a red dot: input tax credit on it is at risk.</li><li>Each GSTIN is searched once; every client of the firm reuses the name.</li></ul>`}
+  <ul><li><b>Public search</b> (no login): turn it on in S1. Click Search for a GSTIN, read the captcha image, type it. One captcha per search.</li><li><b>Automated portal session</b>: tick "Also search the names". After sign-in there is no captcha. Click "Read names from the session" when it ends.</li><li>A GSTIN that is cancelled or suspended shows a red dot: input tax credit on it is at risk.</li><li>Each GSTIN is searched once; every client of the firm reuses the name.</li><li><b>Ledgers in the books come first</b>: fetch the ledger list in S2. A ledger that carries the GSTIN gives its exact name, so no second ledger is made.</li><li><b>Look up and paste</b>: VoucherFlow copies the GSTIN and opens a search page (Tally Solutions GSTIN search, or the portal's Search Taxpayer) in your browser. Search there, copy the result and paste it. VoucherFlow reads only what you paste.</li></ul>`}
 ];
 function helpFor(ref){const h=HELP.find(x=>x.refs.includes(ref));return h?h.id:"flow";}
 SCREENS.H1=async v=>{
@@ -1275,17 +1275,34 @@ async function gstinNames(o,rt){
   const box=$("#gnb");if(!box)return;const f=await api("/api/gstin/fill",{}).catch(e=>({queue:[],bad:[],inactive:[],filled:0}));const T=await api("/api/gstin");
   const Q=f.queue||[];
   box.innerHTML=`<div class="acts"><span>Name used in the books:</span><div class="seg" id="guse"><button data-u="legal" aria-pressed="${T.use!=="trade"}">Legal name</button><button data-u="trade" aria-pressed="${T.use==="trade"}">Trade name</button></div><span class="vsep"></span><button class="btn" id="gcol">Read names from the session</button></div>
-   ${f.filled?`<div class="msg">${f.filled} document(s) named from the firm table or this client's records.</div>`:""}
+   <p class="why">${T.books_gstins?`${T.books_gstins} ledger(s) in the books carry a GSTIN; a match takes that ledger's exact name.`:"Fetch the ledger list in S2 (or import a Tally masters XML in C3): ledgers that carry a GSTIN name the documents first, with no search."}</p>
+   ${f.filled?`<div class="msg">${f.filled} document(s) named${f.from_books?`, ${f.from_books} from ledgers in the books`:""}.</div>`:""}
    ${(f.inactive||[]).length?`<div class="msg warn">${dot("r")} ${f.inactive.length} GSTIN(s) not active: ${f.inactive.map(x=>`${esc(x.gstin)} ${esc(x.name)} (${esc(x.status)}${x.cancel_date?" "+esc(x.cancel_date):""})`).join("; ")}. Input tax credit on these is at risk.</div>`:""}
    ${(f.bad||[]).length?`<div class="msg err">${f.bad.map(x=>esc(x.why)).join("<br>")}</div>`:""}
    <h3 style="margin:12px 0 6px">${Q.length?`${Q.length} GSTIN(s) still without a name`:"Every GSTIN has a name"}</h3>
-   ${Q.length?`<table class="plain"><thead><tr><th></th><th>GSTIN</th><th>State</th><th class="num">Documents</th><th class="num">Value</th><th></th></tr></thead><tbody>${Q.map(x=>`<tr><td>${dot("o","no name yet")}</td><td class="mono">${esc(x.gstin)}</td><td>${esc(x.state)}</td><td class="num">${x.docs}</td><td class="num">${inr(x.value||0)}</td><td>${o.public_search?`<button class="btn" data-gs="${esc(x.gstin)}">Search…</button>`:""}</td></tr>`).join("")}</tbody></table>
+   ${Q.length?`<table class="plain"><thead><tr><th></th><th>GSTIN</th><th>State</th><th class="num">Documents</th><th class="num">Value</th><th></th></tr></thead><tbody>${Q.map(x=>`<tr><td>${dot("o","no name yet")}</td><td class="mono">${esc(x.gstin)}</td><td>${esc(x.state)}</td><td class="num">${x.docs}</td><td class="num">${inr(x.value||0)}</td><td style="white-space:nowrap"><button class="btn" data-gp="${esc(x.gstin)}" title="Opens a GSTIN search page in your browser; you paste the result here">Look up and paste…</button> ${o.public_search?`<button class="btn" data-gs="${esc(x.gstin)}">Search…</button>`:""}</td></tr>`).join("")}</tbody></table>
    ${o.public_search?"":`<p class="why">${rt==="browser"?"Start the portal session above with 'Also search the names' ticked, or turn on public GSTIN search.":"Turn on public GSTIN search above to search these one by one."}</p>`}`:""}
    <h3 style="margin:14px 0 6px">Names for this client</h3><div style="max-height:260px;overflow:auto"><table class="plain"><thead><tr><th></th><th>GSTIN</th><th>Name in records</th><th>Legal name</th><th>Trade name</th><th>Status</th><th>Source</th><th class="num">Documents</th></tr></thead><tbody>${T.rows.map(r=>`<tr><td>${dot(r.status?(/^active$/i.test(r.status)?"g":"r"):r.party?"g":"o",r.status||"")}</td><td class="mono">${esc(r.gstin)}</td><td>${esc(r.party||"")}</td><td>${esc(r.legal||"")}</td><td>${esc(r.trade||"")}</td><td>${esc(r.status||"")}</td><td>${esc(r.source||"")}</td><td class="num">${r.docs}</td></tr>`).join("")}</tbody></table></div>`;
   box.querySelectorAll("#guse button").forEach(b=>b.onclick=async()=>{if(await run(()=>api("/api/settings",{gstin_name_use:b.dataset.u}),"Saved. New names use the "+b.dataset.u+" name."))go("S1");});
   $("#gcol").onclick=async()=>{const r=await run(()=>api("/api/gstin/collect",{}),r=>`${r.saved} name(s) read; ${r.named} document(s) named`);if(r)go("S1");};
   box.querySelectorAll("[data-gs]").forEach(b=>b.onclick=()=>gstinSearch(b.dataset.gs));
+  box.querySelectorAll("[data-gp]").forEach(b=>b.onclick=()=>gstinPaste(b.dataset.gp,T.lookup_pages||[]));
 }
+/* Manual helper: VoucherFlow opens the page in the PC's browser and reads only the text you paste back. */
+async function gstinPaste(g,pages){
+  try{await navigator.clipboard.writeText(g);}catch(e){}
+  const x=await dlg("Look up "+g,`<p>The GSTIN is copied. Open a search page, search the GSTIN there, select the whole result and copy it. Then paste it below.</p>
+   <div class="acts">${pages.map((p,i)=>`<button class="btn" data-op="${i}">${esc(p.name)} ↗</button>`).join("")}</div>
+   <div class="f" style="margin-top:10px"><label>Paste the search result</label><textarea data-f="txt" rows="9" placeholder="Legal Name of Business … Trade Name … Status …"></textarea></div>
+   <p class="why">VoucherFlow does not visit the page. It reads the legal name, trade name, status and dates from what you paste, and checks that the GSTIN agrees.</p>`,[["Cancel",null],["Save name","s",1]]);
+  if(!x)return;
+  const src=(pages.find(p=>/tally/i.test(p.name))||{name:""}).name;
+  const r=await run(()=>api("/api/gstin/paste",{gstin:g,text:x.form.txt,source:src}),r=>`${r.record.legal}: ${r.named} document(s) named`);
+  if(r)go("S1");
+}
+document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-op]");if(!b)return;
+  const T=await api("/api/gstin").catch(()=>({lookup_pages:[]}));const p=(T.lookup_pages||[])[+b.dataset.op];if(!p)return;
+  try{await api("/api/open_url",{url:p.url});}catch(err){window.open(p.url,"_blank","noopener");}});
 async function gstinSearch(g){
   for(;;){const c=await run(()=>api("/api/gstin/captcha",{gstin:g}));if(!c)return;
     const x=await dlg("Search taxpayer "+g,`<p>${esc(c.info.holder)} · state ${esc(c.info.state)} · PAN ${esc(c.info.pan)}</p><p><img src="${esc(c.image)}" alt="Captcha from the GST portal" style="border:1px solid var(--line);max-width:100%"></p><div class="f"><label>Type the characters in the image</label><input data-f="cap" autocomplete="off" autofocus></div><p class="why">VoucherFlow sends what you type to the portal once. It does not read the image.</p>`,[["Cancel",null],["New captcha","n"],["Search","s",1]]);

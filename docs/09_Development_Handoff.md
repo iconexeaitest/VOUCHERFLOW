@@ -81,7 +81,7 @@ The portable zip is packed by a short Python script. It contains:
 ## 5. Status
 
 - **Plan items:** 64 of 69 built, 5 partial. Beta 1.5: C1 built with the orchestrator; C2–C9 open.
-- **Tests at Beta 1.5 (18-12-2026):** 60 unit tests, 153 API checks, 40-screen UI walk, clippy clean, 448 of 448 study code boxes.
+- **Tests (30-12-2026, after the GSTIN-from-books and paste helper):** 61 unit tests, 155 API checks, 40-screen UI walk, clippy clean; study library re-synced.
 - **Code library as Word:** `python3 prototype/tools/build_study_docx.py` writes `docs/study/VoucherFlow_Codebase_Library.docx` (Arial, 14/12 pt); it refuses to run unless every study code box matches.
 - **Open items:**
   - Live proof in a real TallyPrime company. The user will run it with live data; see doc 08.
@@ -92,6 +92,7 @@ The portable zip is packed by a short Python script. It contains:
   - Reverse-charge vouchers are not posted.
   - First live check of the GSTIN searches (public and signed-in): URLs and answer fields were tested only against stand-ins; `gstin_search.json` and `portal_recipe.json` (`auth_search_url`) can be changed without a new build.
   - Parked ideas (doc 13 §6): bill-wise settlement, in-app bot.
+  - GST ARW: port the GSTIN-from-books match and the paste helper (spec: doc 13 §4a). ARW is a separate repository and is not attached to these sessions.
   - First live check of 0.5 against real books: the Tally master tags for GST duty ledgers (`TAXTYPE`, `GSTDUTYHEAD`, `RATEOFTAXCALCULATION`), and Zoho contact creation (`place_of_contact`, `gst_treatment`) and the journal `customer_id` on receivable/payable lines. All were tested only against stand-ins.
 - **Guide artifact:** slug `9334a787-703d-4a37-88d9-8c1861a44db2`, owner-only. Republish `docs/VoucherFlow_Guide.html` as `index.html`.
 

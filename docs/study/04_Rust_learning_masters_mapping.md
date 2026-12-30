@@ -1938,9 +1938,10 @@ mod tests {
 | `tally_xml` | 133–155 | TallyPrime master XML for one need |
 | `plan` | 157–179 | Missing ledgers, and the ones that cannot be created |
 | `ledgers_in_use` | 181–238 | Every ledger name that unposted records use |
-| `save_tally_list`, `tally_have` | 240–249 | Store and read the cached Tally ledger list |
-| `parse_masters_xml` | 251–266 | Read a Tally masters export into (name, parent) pairs |
-| `tests` | 268–309 | Group order, master XML and XML import tests |
+| `save_tally_list`, `tally_have` | 240–270 | Store and read the cached Tally ledger list |
+| `books_gstins` | 248–265 | GSTIN to ledger name, from the cached list |
+| `parse_masters_xml` | 272–287 | Read a Tally masters export into (name, parent, GSTIN) |
+| `tests` | 289–332 | Group order, master XML and XML import tests |
 
 ### masters.rs: Need and Ctx (lines 19–44)
 
@@ -2358,7 +2359,7 @@ split lines of those rows ──► each split ledger
 **To change it safely:**
 - Used by the posting step in `main.rs` (around lines 883–965) that calls `plan` before sending vouchers. Add a source of ledgers (for example TDS) here first.
 
-### masters.rs: save_tally_list, tally_have and parse_masters_xml (lines 240–266)
+### masters.rs: save_tally_list, books_gstins, tally_have and parse_masters_xml (lines 240–287)
 
 **Purpose:** `// store the Tally ledger list, and read one from a Tally XML export when Tally cannot be reached`
 
@@ -2370,12 +2371,33 @@ Tally connection ──ok──► list ──► save_tally_list ──► meta
 person exports "List of Accounts" as XML ──► parse_masters_xml (UTF-8 or UTF-16) ──► same list ──► save_tally_list
 ```
 
-**Code (verbatim, lines 240–266 of prototype/src/masters.rs):**
+**Code (verbatim, lines 240–287 of prototype/src/masters.rs):**
 ```rust
 /// Stores a ledger list read from Tally (or from its XML export) as the client's cache.
-pub fn save_tally_list(c: &Connection, list: &[(String, String)], source: &str) -> Result<(), String> {
-    let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": source});
+pub fn save_tally_list(c: &Connection, list: &[(String, String, String)], source: &str) -> Result<(), String> {
+    let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "gstins": list.iter().map(|x| &x.2).collect::<Vec<_>>(), "source": source});
     db::meta_set(c, "tally_ledgers", &v.to_string()).map_err(|e| e.to_string())
+}
+
+/// GSTIN -> ledger name, from the cached Tally ledger list (fetched in S2 or read from a masters XML in C3).
+/// A GSTIN held by two ledgers is left out: VoucherFlow cannot tell which one is meant.
+pub fn books_gstins(c: &Connection) -> HashMap<String, String> {
+    let v: serde_json::Value = serde_json::from_str(&db::meta_get(c, "tally_ledgers")).unwrap_or(json!({}));
+    let names = v["names"].as_array().cloned().unwrap_or_default();
+    let gst = v["gstins"].as_array().cloned().unwrap_or_default();
+    let mut m: HashMap<String, String> = HashMap::new();
+    let mut twice = HashSet::new();
+    for (n, g) in names.iter().zip(gst.iter()) {
+        let (n, g) = (n.as_str().unwrap_or(""), g.as_str().unwrap_or("").to_uppercase());
+        if g.len() != 15 || n.is_empty() {
+            continue;
+        }
+        if m.insert(g.clone(), n.to_string()).is_some_and(|old| !old.eq_ignore_ascii_case(n)) {
+            twice.insert(g);
+        }
+    }
+    m.retain(|g, _| !twice.contains(g));
+    m
 }
 
 /// Upper-case names in the cached Tally ledger list.
@@ -2385,16 +2407,16 @@ pub fn tally_have(c: &Connection) -> HashSet<String> {
 
 /// Reads a TallyPrime masters export (Display > List of Accounts > Export, XML) into (name, parent) pairs.
 /// Used to fill the ledger list when the PC cannot reach Tally. Accepts UTF-8 or UTF-16 files.
-pub fn parse_masters_xml(bytes: &[u8]) -> Vec<(String, String)> {
+pub fn parse_masters_xml(bytes: &[u8]) -> Vec<(String, String, String)> {
     let text = tally::decode(bytes);
     let re = regex::Regex::new(r#"(?s)<LEDGER\s+NAME="([^"]*)"[^>]*>(.*?)</LEDGER>"#).unwrap();
     let rp = regex::Regex::new(r"(?s)<PARENT[^>]*>(.*?)</PARENT>").unwrap();
-    let mut out: Vec<(String, String)> = vec![];
+    let mut out: Vec<(String, String, String)> = vec![];
     for m in re.captures_iter(&text) {
         let name = tally::unxe(&m[1]).trim().to_string();
         let parent = rp.captures(&m[2]).map(|p| tally::unxe(&p[1]).trim().to_string()).unwrap_or_default();
         if !name.is_empty() && !out.iter().any(|x| x.0.eq_ignore_ascii_case(&name)) {
-            out.push((name, parent));
+            out.push((name, parent, tally::ledger_gstin(&m[2])));
         }
     }
     out
@@ -2402,18 +2424,19 @@ pub fn parse_masters_xml(bytes: &[u8]) -> Vec<(String, String)> {
 ```
 
 **How it works, part by part:**
-1. `json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": ..., "source": source})` — stores names and parents as two parallel lists plus the time and the source ("tally" or an XML file). `coa::books_list` reads the same shape.
+1. `json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": ..., "gstins": ..., "source": source})` — stores names, parents and GSTINs as three parallel lists plus the time and the source ("tally" or an XML file). `coa::books_list` reads the same shape.
 2. `db::meta_set(...).map_err(|e| e.to_string())` — converts the database error to text with a closure.
 3. `tally_have` — `crate::ledger_cache(c).into_iter().collect()` turns the cached upper-case names into a `HashSet`.
 4. `tally::decode(bytes)` — turns raw bytes (UTF-8, or UTF-16 with a byte-order mark) into text.
 5. `(?s)<LEDGER\s+NAME="([^"]*)"[^>]*>(.*?)</LEDGER>` — `(?s)` lets `.` match line breaks; `([^"]*)` captures the name; `(.*?)` lazily captures the body up to the first `</LEDGER>`. The second regex pulls `<PARENT>` out of the body.
+`books_gstins` builds a GSTIN to ledger name map from the same cache (explained in Part 8). `tally::ledger_gstin(&m[2])` reads each ledger's GSTIN from its body.
 6. `for m in re.captures_iter(&text)` — each match; `&m[1]` is group 1. `tally::unxe` reverses XML escaping (`&amp;` → `&`).
 7. `!out.iter().any(|x| x.0.eq_ignore_ascii_case(&name))` — adds each name once.
 
 **To change it safely:**
 - Test `reads_tally_export` covers an escaped name (`R &amp; D Exp`) and a UTF-16 file. The import route is in `main.rs` near line 1922.
 
-### masters.rs: tests (lines 268–309)
+### masters.rs: tests (lines 289–332)
 
 **Purpose:** `// pin the group order, master XML and XML import`
 
@@ -2422,7 +2445,7 @@ pub fn parse_masters_xml(bytes: &[u8]) -> Vec<(String, String)> {
 x() builds a small Ctx ──► groups_in_order ──► master_xml ──► reads_tally_export
 ```
 
-**Code (verbatim, lines 268–309 of prototype/src/masters.rs):**
+**Code (verbatim, lines 289–332 of prototype/src/masters.rs):**
 ```rust
 #[cfg(test)]
 mod tests {
@@ -2456,14 +2479,16 @@ mod tests {
     }
     #[test]
     fn reads_tally_export() {
-        let x = "<ENVELOPE><TALLYMESSAGE><LEDGER NAME=\"Sales Local 5%\" RESERVEDNAME=\"\"><PARENT>Sales Accounts</PARENT></LEDGER><LEDGER NAME=\"R &amp; D Exp\"><PARENT>Indirect Expenses</PARENT></LEDGER></TALLYMESSAGE></ENVELOPE>";
+        let x = "<ENVELOPE><TALLYMESSAGE><LEDGER NAME=\"Sales Local 5%\" RESERVEDNAME=\"\"><PARENT>Sales Accounts</PARENT></LEDGER><LEDGER NAME=\"R &amp; D Exp\"><PARENT>Indirect Expenses</PARENT></LEDGER><LEDGER NAME=\"Angu Mark Company\"><PARENT>Sundry Debtors</PARENT><LEDGSTREGDETAILS.LIST><GSTIN>33AAACM1234K1ZU</GSTIN></LEDGSTREGDETAILS.LIST></LEDGER><LEDGER NAME=\"Bad Gstin\"><PARENT>Sundry Debtors</PARENT><PARTYGSTIN>33AAACM1234K1ZV</PARTYGSTIN></LEDGER></TALLYMESSAGE></ENVELOPE>";
         let v = parse_masters_xml(x.as_bytes());
-        assert_eq!(v, vec![("Sales Local 5%".into(), "Sales Accounts".into()), ("R & D Exp".into(), "Indirect Expenses".into())]);
+        assert_eq!(v[..2], [("Sales Local 5%".into(), "Sales Accounts".into(), String::new()), ("R & D Exp".into(), "Indirect Expenses".into(), String::new())]);
+        assert_eq!(v[2].2, "33AAACM1234K1ZU", "GSTIN read from LEDGSTREGDETAILS.LIST");
+        assert_eq!(v[3].2, "", "a GSTIN with a bad check digit is not taken");
         let mut u16 = vec![0xFF, 0xFE];
         for ch in x.encode_utf16() {
             u16.extend_from_slice(&ch.to_le_bytes());
         }
-        assert_eq!(parse_masters_xml(&u16).len(), 2);
+        assert_eq!(parse_masters_xml(&u16).len(), 4);
     }
 }
 ```
@@ -2472,7 +2497,7 @@ mod tests {
 1. `fn x() -> Ctx` — a helper that builds a fake `Ctx` without a database. This is possible because `Ctx` is plain data.
 2. `["HDFC CA 4471".to_string()].into_iter().collect()` — makes a one-item set.
 3. `groups_in_order` runs `need_for` for a customer, a vendor, an override, a bank, a library ledger and an unknown name (`is_err()`).
-4. `master_xml` asserts the exact XML pieces. `reads_tally_export` builds UTF-16 bytes by hand: byte-order mark `0xFF, 0xFE`, then each character as two bytes (`to_le_bytes`).
+4. `master_xml` asserts the exact XML pieces. `reads_tally_export` also checks that a GSTIN is read from `LEDGSTREGDETAILS.LIST` and that a GSTIN with a bad check digit is left empty. It builds UTF-16 bytes by hand: byte-order mark `0xFF, 0xFE`, then each character as two bytes (`to_le_bytes`).
 
 **To change it safely:**
 - Add a test here whenever you add a step to `need_for`.

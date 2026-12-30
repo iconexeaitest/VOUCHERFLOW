@@ -238,9 +238,30 @@ pub fn ledgers_in_use(c: &Connection) -> Result<Vec<String>, String> {
 }
 
 /// Stores a ledger list read from Tally (or from its XML export) as the client's cache.
-pub fn save_tally_list(c: &Connection, list: &[(String, String)], source: &str) -> Result<(), String> {
-    let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "source": source});
+pub fn save_tally_list(c: &Connection, list: &[(String, String, String)], source: &str) -> Result<(), String> {
+    let v = json!({"ts": db::now(), "names": list.iter().map(|x| &x.0).collect::<Vec<_>>(), "parents": list.iter().map(|x| &x.1).collect::<Vec<_>>(), "gstins": list.iter().map(|x| &x.2).collect::<Vec<_>>(), "source": source});
     db::meta_set(c, "tally_ledgers", &v.to_string()).map_err(|e| e.to_string())
+}
+
+/// GSTIN -> ledger name, from the cached Tally ledger list (fetched in S2 or read from a masters XML in C3).
+/// A GSTIN held by two ledgers is left out: VoucherFlow cannot tell which one is meant.
+pub fn books_gstins(c: &Connection) -> HashMap<String, String> {
+    let v: serde_json::Value = serde_json::from_str(&db::meta_get(c, "tally_ledgers")).unwrap_or(json!({}));
+    let names = v["names"].as_array().cloned().unwrap_or_default();
+    let gst = v["gstins"].as_array().cloned().unwrap_or_default();
+    let mut m: HashMap<String, String> = HashMap::new();
+    let mut twice = HashSet::new();
+    for (n, g) in names.iter().zip(gst.iter()) {
+        let (n, g) = (n.as_str().unwrap_or(""), g.as_str().unwrap_or("").to_uppercase());
+        if g.len() != 15 || n.is_empty() {
+            continue;
+        }
+        if m.insert(g.clone(), n.to_string()).is_some_and(|old| !old.eq_ignore_ascii_case(n)) {
+            twice.insert(g);
+        }
+    }
+    m.retain(|g, _| !twice.contains(g));
+    m
 }
 
 /// Upper-case names in the cached Tally ledger list.
@@ -250,16 +271,16 @@ pub fn tally_have(c: &Connection) -> HashSet<String> {
 
 /// Reads a TallyPrime masters export (Display > List of Accounts > Export, XML) into (name, parent) pairs.
 /// Used to fill the ledger list when the PC cannot reach Tally. Accepts UTF-8 or UTF-16 files.
-pub fn parse_masters_xml(bytes: &[u8]) -> Vec<(String, String)> {
+pub fn parse_masters_xml(bytes: &[u8]) -> Vec<(String, String, String)> {
     let text = tally::decode(bytes);
     let re = regex::Regex::new(r#"(?s)<LEDGER\s+NAME="([^"]*)"[^>]*>(.*?)</LEDGER>"#).unwrap();
     let rp = regex::Regex::new(r"(?s)<PARENT[^>]*>(.*?)</PARENT>").unwrap();
-    let mut out: Vec<(String, String)> = vec![];
+    let mut out: Vec<(String, String, String)> = vec![];
     for m in re.captures_iter(&text) {
         let name = tally::unxe(&m[1]).trim().to_string();
         let parent = rp.captures(&m[2]).map(|p| tally::unxe(&p[1]).trim().to_string()).unwrap_or_default();
         if !name.is_empty() && !out.iter().any(|x| x.0.eq_ignore_ascii_case(&name)) {
-            out.push((name, parent));
+            out.push((name, parent, tally::ledger_gstin(&m[2])));
         }
     }
     out
@@ -297,13 +318,15 @@ mod tests {
     }
     #[test]
     fn reads_tally_export() {
-        let x = "<ENVELOPE><TALLYMESSAGE><LEDGER NAME=\"Sales Local 5%\" RESERVEDNAME=\"\"><PARENT>Sales Accounts</PARENT></LEDGER><LEDGER NAME=\"R &amp; D Exp\"><PARENT>Indirect Expenses</PARENT></LEDGER></TALLYMESSAGE></ENVELOPE>";
+        let x = "<ENVELOPE><TALLYMESSAGE><LEDGER NAME=\"Sales Local 5%\" RESERVEDNAME=\"\"><PARENT>Sales Accounts</PARENT></LEDGER><LEDGER NAME=\"R &amp; D Exp\"><PARENT>Indirect Expenses</PARENT></LEDGER><LEDGER NAME=\"Angu Mark Company\"><PARENT>Sundry Debtors</PARENT><LEDGSTREGDETAILS.LIST><GSTIN>33AAACM1234K1ZU</GSTIN></LEDGSTREGDETAILS.LIST></LEDGER><LEDGER NAME=\"Bad Gstin\"><PARENT>Sundry Debtors</PARENT><PARTYGSTIN>33AAACM1234K1ZV</PARTYGSTIN></LEDGER></TALLYMESSAGE></ENVELOPE>";
         let v = parse_masters_xml(x.as_bytes());
-        assert_eq!(v, vec![("Sales Local 5%".into(), "Sales Accounts".into()), ("R & D Exp".into(), "Indirect Expenses".into())]);
+        assert_eq!(v[..2], [("Sales Local 5%".into(), "Sales Accounts".into(), String::new()), ("R & D Exp".into(), "Indirect Expenses".into(), String::new())]);
+        assert_eq!(v[2].2, "33AAACM1234K1ZU", "GSTIN read from LEDGSTREGDETAILS.LIST");
+        assert_eq!(v[3].2, "", "a GSTIN with a bad check digit is not taken");
         let mut u16 = vec![0xFF, 0xFE];
         for ch in x.encode_utf16() {
             u16.extend_from_slice(&ch.to_le_bytes());
         }
-        assert_eq!(parse_masters_xml(&u16).len(), 2);
+        assert_eq!(parse_masters_xml(&u16).len(), 4);
     }
 }

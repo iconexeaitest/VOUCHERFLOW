@@ -2330,7 +2330,7 @@ portalRun(body) ──► POST portal/start ──► dialog ──► loop ever
 portalCollect ──► POST portal/collect ──► list of imported batches ──► go S1
 ```
 
-**Code (verbatim, lines 1301–1327 of ui/index.html):**
+**Code (verbatim, lines 1318–1344 of ui/index.html):**
 ```javascript
 async function portalCollect(){const r=await run(()=>api("/api/portal/collect",{}));if(!r)return;
   const L=r.imported.map(x=>`<li>${esc(x.file)}: ${x.error?esc(x.error):x.result.duplicate?"already imported earlier":`batch #${x.result.batch} · ${esc(x.result.kind)} · ${x.result.rows} rows`}</li>`).join("");
@@ -2549,7 +2549,7 @@ for each id in R1…R15: SCREENS[id] = screen ──► header + [Export XLSX] [
 dl(id) / dlPath(url) ──► hidden <a download href="…&t=TOKEN"> click ──► browser saves the file
 ```
 
-**Code (verbatim, lines 1415–1422 of ui/index.html):**
+**Code (verbatim, lines 1432–1439 of ui/index.html):**
 ```javascript
 function dlPath(p,msg){const a=document.createElement("a");a.href=p+(p.includes("?")?"&":"?")+"t="+TOKEN;a.download="";document.body.appendChild(a);a.click();a.remove();toast(msg||"Saved to your Downloads folder");}
 function dl(id){const a=document.createElement("a");a.href=`/api/report?id=${id}&fmt=xlsx&t=${TOKEN}`;a.download="";document.body.appendChild(a);a.click();a.remove();toast(id+" exported to your Downloads folder");}
@@ -2597,7 +2597,7 @@ click Dark / accent dot / colour box / Compact ──► write localStorage (vfT
    ──► applyLook(): set <html data-theme / data-accent / data-density> or --accent ──► CSS variables do the rest
 ```
 
-**Code (verbatim, lines 1455–1465 of ui/index.html):**
+**Code (verbatim, lines 1472–1482 of ui/index.html):**
 ```javascript
 const H=document.documentElement;
 function contrast(hex){const c=hex.match(/\w\w/g).map(x=>parseInt(x,16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4));const L=.2126*c[0]+.7152*c[1]+.0722*c[2];return 1.05/(L+.05);}
@@ -2637,7 +2637,7 @@ Enter / click on a data hit ──► CTX["q_"+screen] = the hit's text ──�
 F1 ──► help for the current screen
 ```
 
-**Code (verbatim, lines 1466–1483 of ui/index.html):**
+**Code (verbatim, lines 1483–1500 of ui/index.html):**
 ```javascript
 /* Dual-purpose bar (Ctrl+K, Ctrl+F): screens first, then the open client's data. Choosing a data hit opens
    its screen with the screen's filter set to the hit, so the row is in view. */
@@ -2684,7 +2684,7 @@ applyLook() ──► no TOKEN? ──► "Start VoucherFlow from its program fi
             ──► client open? ──► loadLedgers() ──► go P1      else go C1
 ```
 
-**Code (verbatim, lines 1485–1487 of ui/index.html):**
+**Code (verbatim, lines 1502–1504 of ui/index.html):**
 ```javascript
 (async()=>{applyLook();if(!TOKEN){document.body.innerHTML='<div class="empty" style="padding:80px"><h3>Start VoucherFlow from its program file</h3>This page opens with a session key. Run VoucherFlow.exe again.</div>';return;}
   try{await refresh();}catch(e){document.body.innerHTML=`<div class="empty" style="padding:80px"><h3>VoucherFlow is not running</h3>${esc(e.message)}</div>`;return;}

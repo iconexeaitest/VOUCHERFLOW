@@ -441,17 +441,26 @@ pub fn companies(host: &str, port: &str, utf16: bool) -> Result<Vec<String>, Str
     Ok(v)
 }
 
-pub fn ledgers(host: &str, port: &str, company: &str, utf16: bool) -> Result<Vec<(String, String)>, String> {
-    let raw = post_raw(host, port, &collection_req("VFLedgers", "Ledger", "NAME,PARENT", company), 60, utf16)?;
+/// Ledgers in the company: (name, parent group, GSTIN). The GSTIN is empty for a ledger without one.
+pub fn ledgers(host: &str, port: &str, company: &str, utf16: bool) -> Result<Vec<(String, String, String)>, String> {
+    let raw = post_raw(host, port, &collection_req("VFLedgers", "Ledger", "NAME,PARENT,PARTYGSTIN,GSTREGISTRATIONNUMBER,LEDGSTREGDETAILS.LIST", company), 60, utf16)?;
     let re = Regex::new(r#"(?s)<LEDGER NAME="([^"]+)"[^>]*>(.*?)</LEDGER>"#).unwrap();
     let pr = Regex::new(r"<PARENT[^>]*>([^<]*)</PARENT>").unwrap();
     Ok(re
         .captures_iter(&raw)
         .map(|c| {
             let parent = pr.captures(&c[2]).map(|p| unxe(&p[1])).unwrap_or_default();
-            (unxe(&c[1]), parent)
+            (unxe(&c[1]), parent, ledger_gstin(&c[2]))
         })
         .collect())
+}
+
+/// The GSTIN inside one ledger's XML. TallyPrime keeps it in PARTYGSTIN, in GSTREGISTRATIONNUMBER (older
+/// releases), or in LEDGSTREGDETAILS.LIST/GSTIN (release 3 and later). Only a GSTIN with a good check digit counts.
+pub fn ledger_gstin(xml: &str) -> String {
+    let re = Regex::new(r"<(?:PARTYGSTIN|GSTREGISTRATIONNUMBER|GSTIN)[^>]*>\s*([0-9A-Za-z]{15})\s*</").unwrap();
+    let found = re.captures_iter(xml).map(|c| c[1].to_uppercase()).find(|g| crate::parse::gstin_ok(g));
+    found.unwrap_or_default()
 }
 
 /// A voucher as Tally holds it, read back over XML.

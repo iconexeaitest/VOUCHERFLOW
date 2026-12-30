@@ -187,7 +187,7 @@ pub fn trust(c: &Connection) -> HashMap<String, (f64, i64, i64)> {
 - Test: `run_v6` checks that an agent with no decisions shows trust 80.
 - Trust weighs the votes in `step_evaluate`. A change here changes which rows are set.
 
-### chain.rs: audit_names (lines 223–279)
+### chain.rs: audit_names (lines 223–285)
 
 **Purpose:** `// make sure a ledger already in the books is not created twice`
 
@@ -198,13 +198,13 @@ names on open rows and documents
 [exact name in books?] ──yes──► leave
        │no
        ▼
-same normalised name? ──► or GSTIN name in books? ──► or name used for this GSTIN?
+same normalised name? ──► or books ledger with this GSTIN? ──► or GSTIN name in books? ──► or name used for this GSTIN?
        │found                                   │apply
        ▼                                        ▼
 list it ───────────────────────────────► change rows, save alias, audit
 ```
 
-**Code (verbatim, lines 223–279 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 223–285 of `prototype/src/chain.rs`):**
 ```rust
 /// The Audit agent. Before anything reaches the books it makes sure no ledger is created twice:
 /// a name on a row that matches a ledger already in the books (same normalised name, or a GSTIN whose stored
@@ -213,6 +213,7 @@ list it ────────────────────────
 pub fn audit_names(app: &App, apply: bool) -> Result<Value, String> {
     let c = app.c()?;
     let (_, list) = coa::books_list(c);
+    let books_gst = crate::masters::books_gstins(c);
     let by_norm = books_by_norm(&list);
     let exact: std::collections::HashSet<String> = list.iter().map(|x| x.0.to_uppercase()).collect();
     let mut found: Vec<Value> = vec![];
@@ -224,6 +225,11 @@ pub fn audit_names(app: &App, apply: bool) -> Result<Value, String> {
             continue;
         }
         let mut hit = by_norm.get(&norm_name(&n)).map(|b| (b.clone(), "same name, other spelling".to_string()));
+        if hit.is_none() && !g.is_empty() {
+            if let Some(b) = books_gst.get(&g.to_uppercase()) {
+                hit = Some((b.clone(), format!("GSTIN {g}: ledger in the books")));
+            }
+        }
         if hit.is_none() && !g.is_empty() {
             if let Some(rec) = crate::gstin::cached(&g) {
                 for k in ["legal", "trade"] {
@@ -270,7 +276,7 @@ pub fn audit_names(app: &App, apply: bool) -> Result<Value, String> {
 2. `books_by_norm(&list)` — maps `norm_name` of each ledger to its real name. `norm_name` makes "M/s", "Pvt.", "Private" and "Ltd." one spelling. When two books ledgers share one normalised name (or a name normalises to nothing), that name is left out: there is no safe target, so nothing is renamed to it.
 3. `names = qj(...UNION...)` — ledger names on open bank rows, and party names on open documents.
 4. `exact.contains(...)` — a name that is already a ledger is left alone.
-5. `hit` — first the normalised name. Then the legal and trade name stored for the GSTIN. Then another document with the same GSTIN whose name is a ledger.
+5. `hit` — first the normalised name. Then a books ledger that holds the same GSTIN (`books_gst`, from `masters::books_gstins`). Then the legal and trade name stored for the GSTIN. Then another document with the same GSTIN whose name is a ledger.
 6. `if apply` — only then are bank rows and documents changed, matched without regard to case (`UPPER(ledger)=UPPER(?2)`), and only open ones. The alias goes to `ledger_alias` and one `audit.alias` entry is written.
 7. The return value also counts repeat rows, repeat documents and GSTINs that are not active.
 
@@ -278,7 +284,7 @@ pub fn audit_names(app: &App, apply: bool) -> Result<Value, String> {
 - Test: `run_v6` imports the books list with one name, a purchase with a spelling variant, and checks the change and the masters plan.
 - `step_audit` calls this with `apply` true. The route `/api/audit/names` can call it with false to preview.
 
-### chain.rs: step_similar (lines 316–335)
+### chain.rs: step_similar (lines 322–341)
 
 **Purpose:** `// vote for rows like ones a person or rule already classified`
 
@@ -291,7 +297,7 @@ Suspense row ──► tokens ──► best overlap (same direction)
 vote Similarity, confidence 0.70 to 0.95
 ```
 
-**Code (verbatim, lines 316–335 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 322–341 of `prototype/src/chain.rs`):**
 ```rust
 fn step_similar(ctx: &mut Ctx) -> Result<Value, String> {
     let c = ctx.app.c()?;
@@ -325,7 +331,7 @@ fn step_similar(ctx: &mut Ctx) -> Result<Value, String> {
 **To change it safely:**
 - Test: `run_v6` makes a row with 75 per cent shared words and checks it is set as Similar and blocked from posting.
 
-### chain.rs: step_firm (lines 337–358)
+### chain.rs: step_firm (lines 343–364)
 
 **Purpose:** `// vote with what other clients' people decided for the same counterparty`
 
@@ -339,7 +345,7 @@ Suspense row ──► memory key + direction ──► firm::firm_vote
 vote Firm (confidence 0.55 + 0.1 per client, at most 0.9)
 ```
 
-**Code (verbatim, lines 337–358 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 343–364 of `prototype/src/chain.rs`):**
 ```rust
 fn step_firm(ctx: &mut Ctx) -> Result<Value, String> {
     let c = ctx.app.c()?;
@@ -375,7 +381,7 @@ fn step_firm(ctx: &mut Ctx) -> Result<Value, String> {
 **To change it safely:**
 - Test: `run_v6` checks a Firm basis in a third client, and no vote when sharing is off.
 
-### chain.rs: step_evaluate (lines 373–427)
+### chain.rs: step_evaluate (lines 379–433)
 
 **Purpose:** `// weigh the votes; set a row only when agents agree`
 
@@ -390,7 +396,7 @@ one ledger ──► score = 1 − Π(1 − trust × confidence)
 set ledger, basis "Similar 78%" or "Firm 60%"
 ```
 
-**Code (verbatim, lines 373–427 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 379–433 of `prototype/src/chain.rs`):**
 ```rust
 /// Score of one answer: 1 - product of (1 - trust x confidence) over the agents that gave it, so two agreeing
 /// agents score higher than either alone. A row is set only at 0.55 or more, and only when no agent disagrees.
@@ -464,7 +470,7 @@ fn step_evaluate(ctx: &mut Ctx) -> Result<Value, String> {
 - A row with a basis that starts with Similar, Firm or AI cannot be posted until a person confirms it. `main.rs` checks this with `chain::needs_confirm`.
 - Test: `run_v6` checks that a set row is marked and blocked until confirmed.
 
-### chain.rs: step_ai (lines 435–464)
+### chain.rs: step_ai (lines 441–470)
 
 **Purpose:** `// ask the AI only about the residue, inside the budget`
 
@@ -481,7 +487,7 @@ ai::suggest(first `allowed` rows, 50 a call) ──► count new ai_log rows
        ▼ ctx.stop = "AI budget reached"
 ```
 
-**Code (verbatim, lines 435–464 of `prototype/src/chain.rs`):**
+**Code (verbatim, lines 441–470 of `prototype/src/chain.rs`):**
 ```rust
 fn step_ai(ctx: &mut Ctx) -> Result<Value, String> {
     let c = ctx.app.c()?;
@@ -541,9 +547,10 @@ fn step_ai(ctx: &mut Ctx) -> Result<Value, String> {
 | `table` | Data for the S1 table |
 | `captcha`, `answer` | Public search in two steps |
 | `collect` | Read name files left by a signed-in session |
+| `LABELS`, `parse_pasted`, `paste` | Read a search result that the operator pasted, and store it |
 
 
-### gstin.rs: check (lines 45–73)
+### gstin.rs: check (lines 47–75)
 
 **Purpose:** `// what the GSTIN itself tells, with no network call`
 
@@ -554,7 +561,7 @@ text ──► 15 characters? ──► check digit ok? ──► state code 01�
 PAN letters ──► holder type (Company, Firm or LLP, ...)
 ```
 
-**Code (verbatim, lines 45–73 of `prototype/src/gstin.rs`):**
+**Code (verbatim, lines 47–75 of `prototype/src/gstin.rs`):**
 ```rust
 /// What the GSTIN itself tells, with no network call.
 pub fn check(g: &str) -> Result<Value, String> {
@@ -597,7 +604,7 @@ pub fn check(g: &str) -> Result<Value, String> {
 **To change it safely:**
 - Unit test `offline_check` uses the fictional GSTIN 33AAACM1234K1ZU and its wrong-digit twin.
 
-### gstin.rs: fill (lines 119–155)
+### gstin.rs: fill (lines 121–166)
 
 **Purpose:** `// name documents from the firm table and own records; list the rest`
 
@@ -606,12 +613,13 @@ pub fn check(g: &str) -> Result<Value, String> {
 documents with a GSTIN and no party
        ▼
 bad GSTIN? ──► list as bad
+books ledger with this GSTIN? ──► name them (from_books)
 in firm table? ──► name them
 same GSTIN named elsewhere in this client? ──► name them
 else ──► queue
 ```
 
-**Code (verbatim, lines 119–155 of `prototype/src/gstin.rs`):**
+**Code (verbatim, lines 121–166 of `prototype/src/gstin.rs`):**
 ```rust
 /// The Lookup agent's offline pass: names from the firm table and from this client's own records.
 /// Returns what it filled, the GSTINs still without a name (the queue), bad GSTINs and inactive ones.
@@ -619,10 +627,19 @@ pub fn fill(app: &App) -> Result<Value, String> {
     let c = app.c()?;
     let open = qj(c, "SELECT gstin, COUNT(*) docs, SUM(total) value FROM doc WHERE COALESCE(gstin,'')<>'' AND COALESCE(party,'')='' GROUP BY gstin ORDER BY value DESC", &[])?;
     let (mut filled, mut queue, mut bad) = (0i64, vec![], vec![]);
+    let books = crate::masters::books_gstins(c);
+    let mut from_books = 0i64;
     for r in &open {
         let g = s(r, "gstin");
         if let Err(e) = check(&g) {
             bad.push(json!({"gstin": g, "why": e}));
+            continue;
+        }
+        // The client's own Tally ledger with this GSTIN: its exact name, so no second ledger is made.
+        if let Some(name) = books.get(&g) {
+            let n = c.execute("UPDATE doc SET party=?1 WHERE gstin=?2 AND COALESCE(party,'')=''", params![name, g]).map_err(es)? as i64;
+            filled += n;
+            from_books += n;
             continue;
         }
         if let Some(rec) = cached(&g) {
@@ -648,14 +665,15 @@ pub fn fill(app: &App) -> Result<Value, String> {
     if filled > 0 {
         app.audit("gstin.fill", &format!("{filled} document(s) named from the firm name table or own records"))?;
     }
-    Ok(json!({"filled": filled, "queue": queue, "bad": bad, "inactive": inactive}))
+    Ok(json!({"filled": filled, "from_books": from_books, "queue": queue, "bad": bad, "inactive": inactive}))
 }
 ```
 
 **How it works, part by part:**
 1. `open` — one row per GSTIN that has unnamed documents, largest value first.
 2. `check(&g)` — a GSTIN that fails the offline check is listed as bad and never searched.
-3. `cached(&g)` — the firm name table is shared by all clients. A GSTIN is fetched once for the whole firm.
+3. `books.get(&g)` — a ledger in the client's books with this GSTIN comes first. Its exact name is used, so no second ledger is made. `from_books` counts these documents, and the reply returns the count.
+   `cached(&g)` — the firm name table is shared by all clients. A GSTIN is fetched once for the whole firm.
 4. `own` — another document of this client with the same GSTIN and a name.
 5. `queue` — the GSTINs that still need the portal. S1 shows them.
 6. `inactive` — names whose status is not Active. Input tax credit on them is at risk.
@@ -663,7 +681,7 @@ pub fn fill(app: &App) -> Result<Value, String> {
 **To change it safely:**
 - Test: `run_v6` imports a GSTR-1 in a second client and checks the name arrives with no portal search.
 
-### gstin.rs: captcha (lines 192–209)
+### gstin.rs: captcha (lines 204–221)
 
 **Purpose:** `// step 1 of a public search: fetch the portal's captcha image`
 
@@ -676,7 +694,7 @@ check GSTIN ──► GET captcha URL ──► keep GSTIN + cookie in PEND
 reply: image as data URL
 ```
 
-**Code (verbatim, lines 192–209 of `prototype/src/gstin.rs`):**
+**Code (verbatim, lines 204–221 of `prototype/src/gstin.rs`):**
 ```rust
 /// Step 1 of a public search: fetch the portal's captcha image for the operator to read.
 pub fn captcha(app: &App, g: &str) -> Result<Value, String> {
@@ -709,7 +727,7 @@ pub fn captcha(app: &App, g: &str) -> Result<Value, String> {
 **To change it safely:**
 - Test: `run_v6` checks the refusal while off, and the image after the switch is on.
 
-### gstin.rs: answer (lines 211–246)
+### gstin.rs: answer (lines 223–258)
 
 **Purpose:** `// step 2: send the typed captcha, store the name`
 
@@ -723,7 +741,7 @@ from_portal ──► save (firm table + documents) ──► reply
        ▼ audit "not found" ──► error
 ```
 
-**Code (verbatim, lines 211–246 of `prototype/src/gstin.rs`):**
+**Code (verbatim, lines 223–258 of `prototype/src/gstin.rs`):**
 ```rust
 /// Step 2: the operator typed the captcha. Sends the search and stores the answer.
 pub fn answer(app: &App, g: &str, typed: &str) -> Result<Value, String> {
@@ -774,7 +792,7 @@ pub fn answer(app: &App, g: &str, typed: &str) -> Result<Value, String> {
 **To change it safely:**
 - Test: `run_v6` checks a wrong captcha fails, an empty answer keeps the captcha, the right one fills the document, and the stand-in saw two searches.
 
-### gstin.rs: collect (lines 248–271)
+### gstin.rs: collect (lines 260–283)
 
 **Purpose:** `// read name files left by a signed-in portal session`
 
@@ -785,7 +803,7 @@ portal inbox ──► files gstin_names_*.json ──► each record: save
 move file to done/
 ```
 
-**Code (verbatim, lines 248–271 of `prototype/src/gstin.rs`):**
+**Code (verbatim, lines 260–283 of `prototype/src/gstin.rs`):**
 ```rust
 /// Names left in the portal inbox by a signed-in portal session (files gstin_names_*.json). Each file is
 /// read once and moved to the done folder.
@@ -821,6 +839,204 @@ pub fn collect(app: &App) -> Result<Value, String> {
 
 **To change it safely:**
 - Test: `run_v6` writes a file, collects it, and checks the file is in `done/`.
+
+## GSTIN from the books and the paste helper
+
+The client's own Tally ledgers can name a GSTIN with no search. When they cannot, the operator searches on a web page and pastes the result. VoucherFlow does not visit that page. It only reads the pasted text. The examples use fictional names.
+
+### tally.rs: ledger_gstin (lines 458–464)
+
+**Purpose:** `// read the GSTIN from one ledger's XML`
+
+**Flow:**
+```text
+ledger XML ──► PARTYGSTIN, GSTREGISTRATIONNUMBER or GSTIN tags
+       ▼
+first value with a good check digit ──► upper case (or empty)
+```
+
+**Code (verbatim, lines 458–464 of `prototype/src/tally.rs`):**
+```rust
+/// The GSTIN inside one ledger's XML. TallyPrime keeps it in PARTYGSTIN, in GSTREGISTRATIONNUMBER (older
+/// releases), or in LEDGSTREGDETAILS.LIST/GSTIN (release 3 and later). Only a GSTIN with a good check digit counts.
+pub fn ledger_gstin(xml: &str) -> String {
+    let re = Regex::new(r"<(?:PARTYGSTIN|GSTREGISTRATIONNUMBER|GSTIN)[^>]*>\s*([0-9A-Za-z]{15})\s*</").unwrap();
+    let found = re.captures_iter(xml).map(|c| c[1].to_uppercase()).find(|g| crate::parse::gstin_ok(g));
+    found.unwrap_or_default()
+}
+```
+
+**How it works, part by part:**
+1. `(?:PARTYGSTIN|GSTREGISTRATIONNUMBER|GSTIN)` — any one of three tag names. `(?:...)` groups without capturing.
+2. `\s*([0-9A-Za-z]{15})\s*</` — captures 15 letters or digits, with optional spaces, before a closing tag.
+3. `.find(|g| crate::parse::gstin_ok(g))` — takes the first value that passes the check digit.
+4. `unwrap_or_default()` — gives an empty text when nothing passes.
+
+**To change it safely:**
+- `ledgers` and `masters::parse_masters_xml` both call it. The test `reads_tally_export` covers it.
+
+### masters.rs: books_gstins (lines 246–265)
+
+**Purpose:** `// map each GSTIN in the books to its ledger name`
+
+**Flow:**
+```text
+meta "tally_ledgers" ──► names + gstins side by side
+       ▼
+skip bad length or empty name
+       ▼
+same GSTIN on two ledgers? ──► leave it out
+```
+
+**Code (verbatim, lines 246–265 of `prototype/src/masters.rs`):**
+```rust
+/// GSTIN -> ledger name, from the cached Tally ledger list (fetched in S2 or read from a masters XML in C3).
+/// A GSTIN held by two ledgers is left out: VoucherFlow cannot tell which one is meant.
+pub fn books_gstins(c: &Connection) -> HashMap<String, String> {
+    let v: serde_json::Value = serde_json::from_str(&db::meta_get(c, "tally_ledgers")).unwrap_or(json!({}));
+    let names = v["names"].as_array().cloned().unwrap_or_default();
+    let gst = v["gstins"].as_array().cloned().unwrap_or_default();
+    let mut m: HashMap<String, String> = HashMap::new();
+    let mut twice = HashSet::new();
+    for (n, g) in names.iter().zip(gst.iter()) {
+        let (n, g) = (n.as_str().unwrap_or(""), g.as_str().unwrap_or("").to_uppercase());
+        if g.len() != 15 || n.is_empty() {
+            continue;
+        }
+        if m.insert(g.clone(), n.to_string()).is_some_and(|old| !old.eq_ignore_ascii_case(n)) {
+            twice.insert(g);
+        }
+    }
+    m.retain(|g, _| !twice.contains(g));
+    m
+}
+```
+
+**How it works, part by part:**
+1. `db::meta_get(c, "tally_ledgers")` — the cached ledger list. Bad or missing JSON gives an empty object.
+2. `names.iter().zip(gst.iter())` — walks the two lists together, pair by pair.
+3. `g.len() != 15 || n.is_empty()` — skips a ledger without a GSTIN or a name.
+4. `m.insert(...).is_some_and(...)` — `insert` returns the old name. A different old name puts the GSTIN in `twice`.
+5. `m.retain(...)` — removes the doubtful GSTINs. VoucherFlow does not guess between two ledgers.
+
+**To change it safely:**
+- `gstin::fill`, `gstin::table` and `chain::audit_names` use this map.
+- An old cache has no `gstins` list. Then the map is empty until the ledger list is fetched again.
+
+### gstin.rs: LABELS and parse_pasted (lines 285–336)
+
+**Purpose:** `// read a pasted search result into a record`
+
+**Flow:**
+```text
+pasted text ──► GSTIN of another firm only? ──yes──► refuse
+       │no
+       ▼
+for each field: line starts with a label ──► value on same line or next line
+       ▼
+legal name found? ──no──► refuse ──yes──► record
+```
+
+**Code (verbatim, lines 285–336 of `prototype/src/gstin.rs`):**
+```rust
+// ------------------------------------------------------------------ pasted search result (manual helper)
+// The operator runs a GSTIN search on a web page in their own browser (for example the free Tally Solutions
+// GSTIN search, or the portal's own Search Taxpayer), selects the result and pastes it here. VoucherFlow does
+// not visit that page: it only reads the text the operator pasted. Labels are matched loosely, because each page
+// words them a little differently; the value is on the same line after the label, or on the next line.
+
+const LABELS: &[(&str, &[&str])] = &[
+    ("legal", &["legal name of business", "legal name", "name of business", "business name"]),
+    ("trade", &["trade name", "trade name of business"]),
+    ("status", &["gstin / uin status", "gstin/uin status", "gstin status", "status"]),
+    ("constitution", &["constitution of business", "constitution", "business type", "type of business entity"]),
+    ("reg_date", &["effective date of registration", "date of registration", "registration date"]),
+    ("taxpayer_type", &["taxpayer type", "type of taxpayer"]),
+    ("cancel_date", &["date of cancellation", "cancellation date"]),
+    ("jurisdiction", &["state jurisdiction", "administrative office", "jurisdiction"]),
+];
+
+/// Reads a pasted search result. Returns the record, or why it was refused. When the paste holds a GSTIN,
+/// it must be the one being looked up.
+pub fn parse_pasted(gstin: &str, text: &str) -> Result<Value, String> {
+    let g = s(&check(gstin)?, "gstin");
+    let up = text.to_uppercase();
+    let any = regex::Regex::new(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b").unwrap();
+    let others: Vec<String> = any.find_iter(&up).map(|m| m.as_str().to_string()).filter(|x| x != &g).collect();
+    if !up.contains(&g) && !others.is_empty() {
+        return Err(format!("The pasted text is for {}, not {g}", others[0]));
+    }
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let mut rec = json!({"gstin": g});
+    for (key, names) in LABELS {
+        'found: for (k, line) in lines.iter().enumerate() {
+            let low = line.to_lowercase();
+            for n in names.iter() {
+                if !low.starts_with(n) {
+                    continue;
+                }
+                let rest = line[n.len()..].trim_start_matches([':', '-', '\t', ' ', '*']).trim();
+                let val = if !rest.is_empty() { rest.to_string() } else { lines.get(k + 1).map(|x| x.to_string()).unwrap_or_default() };
+                // a value that is itself another label means the field is empty on that page
+                let is_label = LABELS.iter().any(|(_, ns)| ns.iter().any(|x| val.to_lowercase().starts_with(x)));
+                if !val.is_empty() && !is_label && rec.get(*key).is_none() {
+                    rec[*key] = json!(val);
+                }
+                break 'found;
+            }
+        }
+    }
+    if s(&rec, "legal").is_empty() {
+        return Err("No legal name found in the pasted text. Select the whole result block on the page, copy it, and paste again.".into());
+    }
+    Ok(rec)
+}
+```
+
+**How it works, part by part:**
+1. `LABELS` — for each field, the words that different pages use. `&[(&str, &[&str])]` is a fixed list of pairs.
+2. `check(gstin)?` — the GSTIN asked for must pass the offline check.
+3. `any.find_iter(&up)` — finds all GSTINs in the text. If the asked one is absent and another is present, the paste is refused.
+4. `text.lines().map(str::trim).filter(...)` — the non-empty lines.
+5. `'found: for` — a labelled loop. `break 'found` leaves it from the inner loop, so each field stops at its first label.
+6. `trim_start_matches([':', '-', ...])` — removes the separator after the label.
+7. `lines.get(k + 1)` — when the label stands alone, the value is the next line.
+8. `is_label` — a next line that is itself a label means the field is empty.
+9. No legal name — the paste is refused with a message that tells the operator what to copy.
+
+**To change it safely:**
+- The unit test `pasted_results` covers both layouts, a wrong GSTIN and useless text.
+- A new page wording needs a new entry in `LABELS`.
+
+### gstin.rs: paste (lines 338–344)
+
+**Purpose:** `// store a pasted result with its source`
+
+**Flow:**
+```text
+gstin + text ──► parse_pasted ──► source label ──► save ──► reply
+```
+
+**Code (verbatim, lines 338–344 of `prototype/src/gstin.rs`):**
+```rust
+/// Stores a pasted result, the same as a portal answer, with its source.
+pub fn paste(app: &App, gstin: &str, text: &str, source: &str) -> Result<Value, String> {
+    let rec = parse_pasted(gstin, text)?;
+    let src = if source.trim().is_empty() { "pasted search result".to_string() } else { format!("pasted from {}", source.trim().chars().take(40).collect::<String>()) };
+    let n = save(app, &rec, &src)?;
+    Ok(json!({"record": rec, "named": n}))
+}
+```
+
+**How it works, part by part:**
+1. `parse_pasted(gstin, text)?` — a bad paste returns the error to the screen.
+2. `source.trim().chars().take(40)` — keeps at most 40 characters of the source name.
+3. `save(app, &rec, &src)?` — the same store as a portal answer: the firm name table and this client's documents.
+4. The reply holds the record and the number of documents named.
+
+**To change it safely:**
+- The route `/api/gstin/paste` in `main.rs` calls it.
+- `run_v6` in `prototype/tests/api_test.py` covers the books ledger and the paste helper.
 
 ## prototype/src/erase.rs
 **What it does:** The DPDP Act, 2023 asks a Data Fiduciary to erase personal data when the purpose is over, unless a law needs it kept. Books of account may have to be kept for years. So the operator must type the client's name and confirm that no retention period applies. Erasure removes the workspace and its folders from this PC. One line stays in the firm log, with a hash of the file name and the counts. Backups held elsewhere are not reached.

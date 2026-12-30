@@ -2050,6 +2050,27 @@ fn route(app: &mut App, method: &str, path: &str, q: &HashMap<String, String>, b
             ok(gstin::answer(app, &s(&b, "gstin"), &s(&b, "captcha"))?)
         }
         ("POST", "/api/gstin/collect") => ok(gstin::collect(app)?),
+        ("POST", "/api/gstin/paste") => {
+            let b = bj()?;
+            ok(gstin::paste(app, &s(&b, "gstin"), &s(&b, "text"), &s(&b, "source"))?)
+        }
+        ("POST", "/api/open_url") => {
+            // Opens an allowed web page in the PC's own browser (the GSTIN search helper). Only the URLs set in
+            // gstin_search.json are allowed, so a page cannot ask VoucherFlow to open anything else.
+            let b = bj()?;
+            let cf = gstin::cfg(&app.dir);
+            let want = s(&b, "url");
+            let allowed: Vec<String> = ["tally_lookup_url", "public_page_url"].iter().map(|k| s(&cf, k)).filter(|u| u.starts_with("https://")).collect();
+            if !allowed.contains(&want) {
+                return Err("That address is not on the allowed list (gstin_search.json)".into());
+            }
+            #[cfg(windows)]
+            std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &want]).spawn().map_err(es)?;
+            #[cfg(not(windows))]
+            return Err(format!("Open {want} in your browser (the system browser opens from here on Windows only)"));
+            #[cfg(windows)]
+            ok(json!({"opened": want}))
+        }
         ("GET", "/api/client/erase") => ok(erase::preview(app, q.get("file").map(|x| x.as_str()).unwrap_or(""))?),
         ("POST", "/api/client/erase") => ok(erase::erase(app, &bj()?)?),
         _ if v5::handles(path) => v5::route(app, method, path, q, body),

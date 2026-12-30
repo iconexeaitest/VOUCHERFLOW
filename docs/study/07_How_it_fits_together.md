@@ -106,7 +106,7 @@ async function api(path,body,raw){
 
 **Hop 2: the server checks the request.** Before any route runs, the request must pass the checks below or it ends there. (The Host check comes just before, at line 2224; section 3 shows it.)
 
-**Code (verbatim, lines 2295–2305 of prototype/src/main.rs):**
+**Code (verbatim, lines 2316–2326 of prototype/src/main.rs):**
 
 ```rust
         if !ct_eq(&tok, &token) {
@@ -487,7 +487,7 @@ pub fn post_raw(host: &str, port: &str, body: &str, timeout_s: u64, utf16: bool)
 
 **Hop 1: the key is caught.** The handler sits on `document`, so it works on every screen. Ctrl+F goes to the screen's own filter box if it already holds text; otherwise it opens the bar in find mode.
 
-**Code (verbatim, lines 1481–1483 of prototype/ui/index.html):**
+**Code (verbatim, lines 1498–1500 of prototype/ui/index.html):**
 
 ```javascript
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();palette();}
@@ -499,7 +499,7 @@ document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLower
 
 **Hop 2 and 3: screens first, data after a pause.**
 
-**Code (verbatim, lines 1475–1475 of prototype/ui/index.html):**
+**Code (verbatim, lines 1492–1492 of prototype/ui/index.html):**
 
 ```javascript
   const find=()=>{clearTimeout(tm);const t=inp.value.trim();if(t.length<2||!S.meta){data=[];draw();return;}const my=++seq;tm=setTimeout(async()=>{const r=await api(`/api/search?q=${encodeURIComponent(t)}`).catch(()=>[]);if(my===seq){data=r;draw();}},200);};
@@ -533,7 +533,7 @@ Typing `4,20,000` becomes 42,000,000 paise (`amt`), so the search also matches d
 
 **Hop 6 and 7: the hit sets the filter, the grid applies it.**
 
-**Code (verbatim, lines 1474–1474 of prototype/ui/index.html):**
+**Code (verbatim, lines 1491–1491 of prototype/ui/index.html):**
 
 ```javascript
   const pick=h=>{close();if(h.kind!=="Screen"){CTX["q_"+h.ref]=h.q;if(h.account)CTX.acct=h.account;}go(h.ref);};
@@ -572,7 +572,7 @@ Typing `4,20,000` becomes 42,000,000 paise (`amt`), so the search also matches d
 
 The user may paste any folder as the data folder. The default sits beside the program, not on C: (the installer puts the program under `%LOCALAPPDATA%\Programs\VoucherFlow`, and the first-run default is a `data` folder inside the program folder). Each client may also have its own folder (`client_folders.json`, read by `client_root()`), so a synced drive can hold the data while programs stay on a local drive.
 
-**Code (verbatim, lines 2140–2172 of prototype/src/main.rs):**
+**Code (verbatim, lines 2161–2193 of prototype/src/main.rs):**
 
 ```rust
 /// `VoucherFlow.json` next to the program: {"data_dir": "<any folder the user pasted>"}.
@@ -621,7 +621,7 @@ fn data_dir() -> PathBuf {
 
 Each Windows user has one 64-hex-character key. It is stored in Windows Credential Manager under the name `VoucherFlow/db_key`.
 
-**Code (verbatim, lines 2201–2222 of prototype/src/main.rs):**
+**Code (verbatim, lines 2222–2243 of prototype/src/main.rs):**
 
 ```rust
 /// The workspace key for this Windows user: read from Credential Manager, or made once and stored there.
@@ -699,7 +699,7 @@ fn apply_key(c: &Connection, k: &str) -> rusqlite::Result<()> {
 
 ### 3.3 `main()`: single instance, port and token
 
-**Code (verbatim, lines 2224–2258 of prototype/src/main.rs):**
+**Code (verbatim, lines 2245–2279 of prototype/src/main.rs):**
 
 ```rust
 fn main() {
@@ -750,7 +750,7 @@ fn main() {
 
 ### 3.4 The serve loop: Host, token, Origin, headers
 
-**Code (verbatim, lines 2260–2285 of prototype/src/main.rs):**
+**Code (verbatim, lines 2281–2306 of prototype/src/main.rs):**
 
 ```rust
     let mut serve = move || {
@@ -792,7 +792,7 @@ Lines 2244–2263 (shown in Trace A) then serve the page for `GET /`, return 404
 
 ### 3.5 Constant-time compare
 
-**Code (verbatim, lines 2136–2138 of prototype/src/main.rs):**
+**Code (verbatim, lines 2157–2159 of prototype/src/main.rs):**
 
 ```rust
 fn ct_eq(a: &str, b: &str) -> bool {
@@ -804,7 +804,7 @@ It ORs together the XOR of each byte pair. The result is 0 only if every byte ma
 
 ### 3.6 Window and shutdown
 
-**Code (verbatim, lines 2315–2324 of prototype/src/main.rs):**
+**Code (verbatim, lines 2336–2345 of prototype/src/main.rs):**
 
 ```rust
     #[cfg(windows)]

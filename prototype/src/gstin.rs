@@ -26,7 +26,9 @@ const SEARCH: &str = r#"{
  "captcha_url": "https://services.gst.gov.in/services/captcha",
  "search_url": "https://services.gst.gov.in/services/api/search/taxpayerDetails",
  "auth_search_url": "https://services.gst.gov.in/services/auth/api/search/tp",
- "referer": "https://services.gst.gov.in/services/searchtp"
+ "referer": "https://services.gst.gov.in/services/searchtp",
+ "tally_lookup_url": "https://tallysolutions.com/business-tools-templates/gstin-verification-search/",
+ "public_page_url": "https://services.gst.gov.in/services/searchtp"
 }"#;
 
 /// Search settings: the built-in defaults, overridden key by key by `gstin_search.json` in the data folder.
@@ -122,10 +124,19 @@ pub fn fill(app: &App) -> Result<Value, String> {
     let c = app.c()?;
     let open = qj(c, "SELECT gstin, COUNT(*) docs, SUM(total) value FROM doc WHERE COALESCE(gstin,'')<>'' AND COALESCE(party,'')='' GROUP BY gstin ORDER BY value DESC", &[])?;
     let (mut filled, mut queue, mut bad) = (0i64, vec![], vec![]);
+    let books = crate::masters::books_gstins(c);
+    let mut from_books = 0i64;
     for r in &open {
         let g = s(r, "gstin");
         if let Err(e) = check(&g) {
             bad.push(json!({"gstin": g, "why": e}));
+            continue;
+        }
+        // The client's own Tally ledger with this GSTIN: its exact name, so no second ledger is made.
+        if let Some(name) = books.get(&g) {
+            let n = c.execute("UPDATE doc SET party=?1 WHERE gstin=?2 AND COALESCE(party,'')=''", params![name, g]).map_err(es)? as i64;
+            filled += n;
+            from_books += n;
             continue;
         }
         if let Some(rec) = cached(&g) {
@@ -151,7 +162,7 @@ pub fn fill(app: &App) -> Result<Value, String> {
     if filled > 0 {
         app.audit("gstin.fill", &format!("{filled} document(s) named from the firm name table or own records"))?;
     }
-    Ok(json!({"filled": filled, "queue": queue, "bad": bad, "inactive": inactive}))
+    Ok(json!({"filled": filled, "from_books": from_books, "queue": queue, "bad": bad, "inactive": inactive}))
 }
 
 /// GSTINs of this client with their stored names (for the S1 table).
@@ -163,7 +174,8 @@ pub fn table(app: &App) -> Result<Value, String> {
         rows.push(json!({"gstin": r["gstin"], "party": r["party"], "docs": r["docs"], "value": r["value"], "legal": rec["legal"], "trade": rec["trade"], "status": rec["status"], "source": rec["source"], "fetched": rec["fetched"]}));
     }
     let o = crate::portal::office(&app.dir);
-    Ok(json!({"rows": rows, "public_search": o.public_search, "route": crate::portal::route_of(app), "use": db::meta_get(c, "gstin_name_use")}))
+    let cf = cfg(&app.dir);
+    Ok(json!({"lookup_pages": [{"name": "Tally Solutions GSTIN search", "url": s(&cf, "tally_lookup_url")}, {"name": "GST portal Search Taxpayer", "url": s(&cf, "public_page_url")}], "books_gstins": crate::masters::books_gstins(c).len(), "rows": rows, "public_search": o.public_search, "route": crate::portal::route_of(app), "use": db::meta_get(c, "gstin_name_use")}))
 }
 
 fn b64(data: &[u8]) -> String {
@@ -270,6 +282,67 @@ pub fn collect(app: &App) -> Result<Value, String> {
     Ok(json!({"saved": saved, "named": named}))
 }
 
+// ------------------------------------------------------------------ pasted search result (manual helper)
+// The operator runs a GSTIN search on a web page in their own browser (for example the free Tally Solutions
+// GSTIN search, or the portal's own Search Taxpayer), selects the result and pastes it here. VoucherFlow does
+// not visit that page: it only reads the text the operator pasted. Labels are matched loosely, because each page
+// words them a little differently; the value is on the same line after the label, or on the next line.
+
+const LABELS: &[(&str, &[&str])] = &[
+    ("legal", &["legal name of business", "legal name", "name of business", "business name"]),
+    ("trade", &["trade name", "trade name of business"]),
+    ("status", &["gstin / uin status", "gstin/uin status", "gstin status", "status"]),
+    ("constitution", &["constitution of business", "constitution", "business type", "type of business entity"]),
+    ("reg_date", &["effective date of registration", "date of registration", "registration date"]),
+    ("taxpayer_type", &["taxpayer type", "type of taxpayer"]),
+    ("cancel_date", &["date of cancellation", "cancellation date"]),
+    ("jurisdiction", &["state jurisdiction", "administrative office", "jurisdiction"]),
+];
+
+/// Reads a pasted search result. Returns the record, or why it was refused. When the paste holds a GSTIN,
+/// it must be the one being looked up.
+pub fn parse_pasted(gstin: &str, text: &str) -> Result<Value, String> {
+    let g = s(&check(gstin)?, "gstin");
+    let up = text.to_uppercase();
+    let any = regex::Regex::new(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b").unwrap();
+    let others: Vec<String> = any.find_iter(&up).map(|m| m.as_str().to_string()).filter(|x| x != &g).collect();
+    if !up.contains(&g) && !others.is_empty() {
+        return Err(format!("The pasted text is for {}, not {g}", others[0]));
+    }
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let mut rec = json!({"gstin": g});
+    for (key, names) in LABELS {
+        'found: for (k, line) in lines.iter().enumerate() {
+            let low = line.to_lowercase();
+            for n in names.iter() {
+                if !low.starts_with(n) {
+                    continue;
+                }
+                let rest = line[n.len()..].trim_start_matches([':', '-', '\t', ' ', '*']).trim();
+                let val = if !rest.is_empty() { rest.to_string() } else { lines.get(k + 1).map(|x| x.to_string()).unwrap_or_default() };
+                // a value that is itself another label means the field is empty on that page
+                let is_label = LABELS.iter().any(|(_, ns)| ns.iter().any(|x| val.to_lowercase().starts_with(x)));
+                if !val.is_empty() && !is_label && rec.get(*key).is_none() {
+                    rec[*key] = json!(val);
+                }
+                break 'found;
+            }
+        }
+    }
+    if s(&rec, "legal").is_empty() {
+        return Err("No legal name found in the pasted text. Select the whole result block on the page, copy it, and paste again.".into());
+    }
+    Ok(rec)
+}
+
+/// Stores a pasted result, the same as a portal answer, with its source.
+pub fn paste(app: &App, gstin: &str, text: &str, source: &str) -> Result<Value, String> {
+    let rec = parse_pasted(gstin, text)?;
+    let src = if source.trim().is_empty() { "pasted search result".to_string() } else { format!("pasted from {}", source.trim().chars().take(40).collect::<String>()) };
+    let n = save(app, &rec, &src)?;
+    Ok(json!({"record": rec, "named": n}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,5 +362,17 @@ mod tests {
         assert!(from_portal(&json!({"message": "Invalid Captcha"})).is_none());
         assert_eq!(b64(b"Man"), "TWFu");
         assert_eq!(b64(b"Ma"), "TWE=");
+    }
+    #[test]
+    fn pasted_results() {
+        let block = "Search Result based on GSTIN/UIN : 33AAACM1234K1ZU\nLegal Name of Business\nANGU MARK COMPANY PRIVATE LIMITED\nTrade Name\nANGU MARK\nEffective Date of registration\n01/07/2017\nConstitution of Business\nPrivate Limited Company\nGSTIN / UIN Status\nActive\nTaxpayer Type\nRegular";
+        let r = parse_pasted("33AAACM1234K1ZU", block).unwrap();
+        assert_eq!(s(&r, "legal"), "ANGU MARK COMPANY PRIVATE LIMITED");
+        assert_eq!((s(&r, "trade").as_str(), s(&r, "status").as_str(), s(&r, "reg_date").as_str()), ("ANGU MARK", "Active", "01/07/2017"));
+        let inline = "GSTIN: 33AAACM1234K1ZU\nLegal Name: ANGU MARK COMPANY\nTrade Name: ANGU MARK\nStatus: Cancelled";
+        let r = parse_pasted("33AAACM1234K1ZU", inline).unwrap();
+        assert_eq!((s(&r, "legal").as_str(), s(&r, "status").as_str()), ("ANGU MARK COMPANY", "Cancelled"));
+        assert!(parse_pasted("33AAACM1234K1ZU", "GSTIN 33AAKFK5678M1ZO\nLegal Name: OTHER FIRM").is_err(), "another GSTIN's result");
+        assert!(parse_pasted("33AAACM1234K1ZU", "nothing useful here").is_err());
     }
 }

@@ -693,6 +693,27 @@ def run_v6(data):
     d2 = [d_ for d_ in call("/api/docs?kind=sales") if d_["gstin"] == g2]
     check(co.get("saved") == 1 and not os.path.exists(fn) and os.path.exists(os.path.join(inbox, "done", "gstin_names_test.json")) and d2 and d2[0]["party"] == "MANNAR AND COMPANY",
           "a name file from the signed-in search is stored, fills the document, and moves to done/", (co, [d_["party"] for d_ in d2]))
+    # ---------- GSTIN from the client's own Tally ledgers, then the paste helper
+    g3, g4 = "33AAKFK5678M1ZO", "33ABCPA9012Q1ZR"
+    b_file = new_client("Kokraan Mekraan Traders books")
+    mxg = ('<ENVELOPE><BODY><DATA><TALLYMESSAGE><LEDGER NAME="Kokraan Mekraan Traders Pvt Ltd"><PARENT>Sundry Debtors</PARENT>'
+           f'<LEDGSTREGDETAILS.LIST><GSTIN>{g3}</GSTIN></LEDGSTREGDETAILS.LIST></LEDGER></TALLYMESSAGE></DATA></BODY></ENVELOPE>').encode("utf-16-le")
+    call("/api/tally/import_masters?name=books_gst.xml", raw_body=b"\xff\xfe" + mxg)
+    imp("gstr1_books.json", gstr1([g3, g4]))
+    fb = call("/api/gstin/fill", {})
+    by_g = {d_["gstin"]: d_["party"] for d_ in call("/api/docs?kind=sales")}
+    check(by_g.get(g3) == "Kokraan Mekraan Traders Pvt Ltd" and fb.get("from_books", 0) >= 1 and [q_["gstin"] for q_ in fb.get("queue", [])] == [g4],
+          "a GSTR-1 GSTIN held by a ledger in the books takes that ledger's exact name, with no search; the other stays in the queue", (fb, by_g))
+    pasted = ("Search Result based on GSTIN/UIN : " + g4 + "\nLegal Name of Business\nANGU MARK TRADING COMPANY\nTrade Name\nANGU MARK TRADING\n"
+              "Effective Date of registration\n01/07/2017\nGSTIN / UIN Status\nActive")
+    wrong = call("/api/gstin/paste", {"gstin": g3, "text": pasted, "source": "Tally Solutions GSTIN search"})
+    ok_p = call("/api/gstin/paste", {"gstin": g4, "text": pasted, "source": "Tally Solutions GSTIN search"})
+    by_g = {d_["gstin"]: d_["party"] for d_ in call("/api/docs?kind=sales")}
+    src = {r_["gstin"]: r_.get("source") for r_ in call("/api/gstin").get("rows", [])}
+    bad_url = call("/api/open_url", {"url": "https://example.com/"})
+    check("not " + g3 in wrong.get("error", "") and ok_p.get("record", {}).get("trade") == "ANGU MARK TRADING" and by_g.get(g4) == "ANGU MARK TRADING COMPANY"
+          and src.get(g4) == "pasted from Tally Solutions GSTIN search" and "allowed list" in bad_url.get("error", ""),
+          "a pasted search result names the document (the GSTIN must agree, the source is kept); only listed pages can be opened", (wrong, ok_p, by_g.get(g4), src.get(g4), bad_url))
     # ---------- DPDP erasure of the first cross-client source
     victim = p_files[0]
     call("/api/client/open", {"file": victim})
