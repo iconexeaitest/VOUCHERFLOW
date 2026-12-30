@@ -6,7 +6,7 @@ Status date: 18-12-2026. Branch `claude/stoic-sagan-4bo00z`. The last commit is 
 
 1. Read this note, then [12_Plan_Beta_1_5.md](12_Plan_Beta_1_5.md) and [13_Beta_1_5_Orchestrator.md](13_Beta_1_5_Orchestrator.md). C1 and the orchestrator are built. Next in the plan: C7, C2, C3/C4, C5/C6, C8/C9, all on the same runner (`chain.rs`).
 2. The user's live-test results for beta 1 are still pending. Fix those first when they arrive.
-3. **Pending (asked 30-12-2026):** rebuild the Windows x64 installer and zip with the GSTIN-from-books and paste helper (commit `b550bf2`). Put them in a new folder `installer/0.5.0-beta.1.6/` (bump the version in `prototype/Cargo.toml` and the NSIS `VER`), add `SHA256SUMS.txt`, and add the version at the top of `installer/README.md`. Build steps: §4.
+3. **Done 30-12-2026:** Windows x64 beta 1.6 (GSTIN from books, paste helper) is in `installer/0.5.0-beta.1.6/`, on branch `voucherflow_01-01-2027`.
 3. The codebase study library is in `docs/study/`. Its code boxes must keep matching the code: after a change, run `python3 docs/study/verify_study.py` and update the affected study part.
 4. Test baseline: see section 5 (Beta 1.5 figures). At the start of Beta 1.5 it was 53 unit tests, 137 API checks, a 39-screen UI walk, clippy clean and 429 of 429 study code boxes.
 5. Fresh container set-up: `pip install sqlcipher3-binary openpyxl`; `rustup target add x86_64-pc-windows-gnu`; `apt-get install -y mingw-w64 nsis`.

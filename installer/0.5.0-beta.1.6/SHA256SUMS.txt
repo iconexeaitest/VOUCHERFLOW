@@ -1,0 +1,2 @@
+7488cbf7c3bd0f1e2c5fc4748f399e2eaa7219dedbbd68f01780dc6ac735a272  VoucherFlow-0.5.0-beta.1.6-setup.exe
+a1cec8a91771ecd065a8c787efd626572cd92b2e4496ceae6dde2c722557836f  VoucherFlow-0.5.0-beta.1.6-win64.zip

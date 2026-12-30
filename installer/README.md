@@ -2,6 +2,23 @@
 
 Windows x64 builds for testing. Each version has its own folder. The newest is first.
 
+## 0.5.0 beta 1.6 (30-12-2026)
+
+This is beta 1.5 plus two ways to get party names for GSTR-1 GSTINs:
+
+- **GSTIN from your Tally ledgers.** A party ledger that already carries the GSTIN gives its exact name, so no second ledger is made.
+- **Look up and paste (S1).** VoucherFlow opens the Tally Solutions GSTIN search, or the portal's Search Taxpayer page, in your browser. You paste the result back into VoucherFlow.
+
+The install notes, the checks and the test checklist are the same as for beta 1.5 below. Also test the two new options: in S1, see the GSTIN names section.
+
+| File | Size | Use |
+|---|---|---|
+| [`VoucherFlow-0.5.0-beta.1.6-setup.exe`](0.5.0-beta.1.6/VoucherFlow-0.5.0-beta.1.6-setup.exe) | 18 MB | Per-user installer. It does not need admin rights. |
+| [`VoucherFlow-0.5.0-beta.1.6-win64.zip`](0.5.0-beta.1.6/VoucherFlow-0.5.0-beta.1.6-win64.zip) | 20 MB | Portable: unzip, then run `VoucherFlow.exe`. |
+| [`SHA256SUMS.txt`](0.5.0-beta.1.6/SHA256SUMS.txt) | — | Checksums |
+
+It was built from branch `voucherflow_01-01-2027`, on top of commit `b550bf2`.
+
 ## 0.5.0 beta 1.5 (18-12-2026)
 
 | File | Size | Use |
