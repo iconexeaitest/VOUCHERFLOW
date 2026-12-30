@@ -45,6 +45,7 @@ Doc 06 also lists F2 (features beyond words) and F5 (learning from P1, P2 and P3
 | 4 | C3 and C4 Suspense ↔ client | Biggest manual saving after C1 | Medium |
 | 5 | C5 and C6 GST into books | Builds on P3, P5 and masters | Medium |
 | 6 | C8 learner maintenance, C9 period close | Housekeeping and sign-off | Small to medium |
+| 7 | C10 compliance assistant (§7) | Reuses the local AI endpoint and masking; the knowledge pack needs review by a compliance professional | Medium, plus the pack |
 
 ## 5. Engineering notes
 
@@ -53,6 +54,22 @@ Doc 06 also lists F2 (features beyond words) and F5 (learning from P1, P2 and P3
 - Evaluator: one function scoring the answers for a row. Each worker gives a ledger and a confidence. Two or more agreeing workers raise the confidence. A disagreement marks the row "needs a person" and shows both answers.
 - Tests: one API check per chain, against the stand-ins; the frozen 1,000-row set as the C1 eval; a budget test with a stand-in AI service that counts calls.
 - No new runtime dependency is needed. Python stays a tester and stand-in only.
+
+## 7. C10 · Compliance assistant (DPDP Act 2023 and GDPR) on an open-source model
+
+A simple chat panel, **S6 Compliance assistant**, that runs on an open-weight model on the firm's own PC, such as NVIDIA Nemotron. It helps the firm meet its duties as the holder of client data. It is not a general chat bot.
+
+| Part | Design |
+|---|---|
+| Model | A local server that speaks the OpenAI chat format (Ollama, llama.cpp server or LM Studio) on `localhost`. `ai.rs` already supports a local endpoint (S4 "Local"), so Rust calls it: no Python, no cloud. Model choice and size are set in S4. Check the model's licence (Nemotron uses the NVIDIA Open Model License) before the firm adopts it. |
+| Knowledge pack | A versioned, offline text pack shipped with the exe: DPDP Act 2023, DPDP Rules 2025 (with their phased start dates), GDPR articles, and the firm's own policies. The assistant answers from the pack (retrieval by section) and cites the section for each point. It says "not in the pack" rather than guessing. Check every section number against the enacted text before the pack ships. |
+| What it can answer | Notice and consent wording; the rights of a data principal under DPDP (access, correction, erasure, grievance, nominee) and the GDPR equivalents (Articles 15–17); breach steps and time limits (DPDP: intimation to the Board and to the people affected; GDPR: 72 hours, Article 33); retention; cross-border transfer; which rules apply to a given client. |
+| Actions in the app | (1) **Records of processing** (RoPA; GDPR Article 30): built from what VoucherFlow holds for each client: parties, GSTINs, bank narrations, UPI IDs, queries. (2) **Request handler**: find one person's data across a workspace with the find bar's search, and produce an access report or an erasure plan. (3) **Retention check**: workspaces and backups past the retention period. (4) **Breach log** and notice drafts. |
+| Person gate | The assistant drafts. A person approves every action. Erasure runs only after approval, and is written to the audit chain; the audit entries themselves are kept as evidence. Nothing is sent out of the app. |
+| Privacy of the assistant | Local model only by default. A cloud model needs the same masking and switch as the AI worker. Conversations stay in the workspace, encrypted, and can be cleared. |
+| Tests | A stand-in local model in `tests/fakeservices.py` returns fixed answers; checks: citation present, "not in the pack" when out of scope, no unmasked data in any prompt, no erasure without approval, RoPA lists every personal-data field. |
+
+Build order: after C1 and C7 (the chat panel reuses the AI worker's local endpoint and masking). Size: medium. The knowledge pack is a separate task, and a compliance professional must review it.
 
 ## 6. What Beta 1.5 does not do
 
