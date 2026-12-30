@@ -1,6 +1,6 @@
 ; VoucherFlow per-user installer (no admin rights). Build: makensis -DVER=0.5.0-beta.1.5 -DPVER=0.5.0 installer/voucherflow.nsi
 !ifndef VER
-  !define VER "0.5.0-beta.1.5"
+  !define VER "0.5.0-beta.1.5.1"
 !endif
 Unicode true
 Name "VoucherFlow ${VER}"
